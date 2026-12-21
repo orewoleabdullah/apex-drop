@@ -170,6 +170,11 @@ export class ApexDropEngine {
   private raceElapsedSinceGo = 0;
   private newLapRecord = false;
   private newRaceRecord = false;
+  private playerTopSpeedKmh = 0;
+  private driftBoostCount = 0;
+  private previousBestRaceTime: number | null = null;
+  private previousBestLapTime: number | null = null;
+  private previousBestSectorSplits: number[] = [];
   private popup: PopupNotice | null = null;
   private popupTimer = 0;
   private popupSeq = 1;
@@ -1132,6 +1137,11 @@ export class ApexDropEngine {
     this.raceElapsedSinceGo = 0;
     this.newLapRecord = false;
     this.newRaceRecord = false;
+    this.playerTopSpeedKmh = 0;
+    this.driftBoostCount = 0;
+    this.previousBestRaceTime = null;
+    this.previousBestLapTime = null;
+    this.previousBestSectorSplits = [];
     this.popup = null;
     this.popupTimer = 0;
     this.currentLapGhost = [];
@@ -1423,11 +1433,16 @@ export class ApexDropEngine {
       this.emitCarEffects(car);
 
       if (car.isPlayer && this.phase === 'racing') {
+        const curKmh = Math.round(car.speed * 3.6);
+        if (curKmh > this.playerTopSpeedKmh) {
+          this.playerTopSpeedKmh = curKmh;
+        }
         if (ev.wallHitSpeed > 4.5) {
           this.camShake = Math.min(0.65, this.camShake + ev.wallHitSpeed * 0.018);
           this.audio.playWallHit(ev.wallHitSpeed / 30);
         }
         if (ev.boostStartedTier > 0) {
+          this.driftBoostCount += 1;
           this.camShake = Math.min(0.55, this.camShake + 0.14 * ev.boostStartedTier);
           this.audio.playBoost(ev.boostStartedTier);
           const label =
@@ -1617,6 +1632,11 @@ export class ApexDropEngine {
 
     // Persist best times & ghost replay
     const existing = this.trackRecords[this.trackId];
+    // Snapshot prior baselines BEFORE overwriting so poster cards show true PB deltas
+    this.previousBestRaceTime = existing.bestRaceTime;
+    this.previousBestLapTime = existing.bestLapTime;
+    this.previousBestSectorSplits = existing.bestSectorSplits.slice();
+
     const updated: SavedTrackRecord = {
       bestRaceTime: existing.bestRaceTime,
       bestLapTime: existing.bestLapTime,
@@ -1901,6 +1921,11 @@ export class ApexDropEngine {
       newRaceRecord: this.newRaceRecord,
       bestSectorSplits: rec?.bestSectorSplits ?? [],
       playerLapSectorSplits: player?.sectorTimes ?? [],
+      topSpeedKmh: this.playerTopSpeedKmh,
+      driftBoostCount: this.driftBoostCount,
+      previousBestRaceTime: this.previousBestRaceTime,
+      previousBestLapTime: this.previousBestLapTime,
+      previousBestSectorSplits: this.previousBestSectorSplits,
       standings,
       minimapCars,
       trackRecords: { ...this.trackRecords },

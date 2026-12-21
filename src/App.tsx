@@ -9,6 +9,7 @@ import { BrandAssetsPage } from './components/BrandAssetsPage';
 import { BrandMark } from './components/BrandMark';
 import { FinishModal } from './components/FinishModal';
 import { HudOverlay } from './components/HudOverlay';
+import { LapCardModal } from './components/LapCardModal';
 import { PauseModal } from './components/PauseModal';
 import { SaveManagerModal } from './components/SaveManagerModal';
 import { TitleScreen } from './components/TitleScreen';
@@ -47,6 +48,7 @@ export default function App() {
   const [isNarrowPortrait, setIsNarrowPortrait] = useState<boolean>(detectNarrowPortrait);
   const [dismissedRotatePrompt, setDismissedRotatePrompt] = useState(false);
   const [showSaveManager, setShowSaveManager] = useState(false);
+  const [showLapCard, setShowLapCard] = useState(false);
 
   useEffect(() => {
     const onResize = () => {
@@ -108,16 +110,19 @@ export default function App() {
   const handleToggleFullscreen = () => engineRef.current?.toggleFullscreen();
   const handleStartRace = () => {
     setShowSaveManager(false);
+    setShowLapCard(false);
     engineRef.current?.startRace(true);
   };
   const handleRestartRace = () => {
     setShowSaveManager(false);
+    setShowLapCard(false);
     engineRef.current?.restartRace();
   };
   const handlePause = () => engineRef.current?.togglePause();
   const handleToggleMute = () => engineRef.current?.toggleMute();
   const handleTitle = () => {
     setShowSaveManager(false);
+    setShowLapCard(false);
     engineRef.current?.returnToTitle();
   };
   const handleRetryWebgl = () => {
@@ -258,7 +263,12 @@ export default function App() {
               hud={hud}
               onRaceAgain={handleRestartRace}
               onChangeTrack={handleTitle}
+              onOpenShareCard={() => setShowLapCard(true)}
             />
+          )}
+
+          {hud.phase === 'finished' && showLapCard && (
+            <LapCardModal hud={hud} onClose={() => setShowLapCard(false)} />
           )}
 
           {/* Compact WebGL Context Lost recovery banner */}

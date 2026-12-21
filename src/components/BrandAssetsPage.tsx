@@ -111,6 +111,27 @@ export const BrandAssetsPage: React.FC = () => {
               )}
             </div>
           </div>
+
+          {/* 320px social-feed thumbnail legibility strip */}
+          <div className="mt-4 flex flex-wrap items-center gap-4 rounded-2xl border border-[#171A21]/10 bg-white/75 p-4">
+            <div className="w-[320px] max-w-full overflow-hidden rounded-xl border border-[#171A21]/12 bg-[#ECE5D6] shadow-xs">
+              <img
+                src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(OG_IMAGE_SVG)}`}
+                width={320}
+                height={168}
+                alt="APEX DROP 3D 320px social thumbnail preview"
+                className="block h-auto w-full"
+              />
+            </div>
+            <div className="min-w-[200px] flex-1">
+              <p className="font-mono-tab text-[11px] font-bold tracking-[0.12em] text-[#5A6170] uppercase">
+                320px Feed Thumbnail Check
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-[#171A21]/80">
+                Verifies wordmark hierarchy, 3D enamel stamp contrast, and left-to-right gutter spacing at compact chat/social preview size.
+              </p>
+            </div>
+          </div>
         </section>
 
         {/* Favicon Scale Comparison: Light Tab vs Dark Tab (16, 32, 64, 180) */}

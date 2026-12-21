@@ -1,5 +1,11 @@
-import React from 'react';
-import { Award, Map, RotateCcw } from 'lucide-react';
+import React, { useState } from 'react';
+import { Award, Check, Download, Image as ImageIcon, Map, RotateCcw } from 'lucide-react';
+import {
+  buildLapCardDataFromHud,
+  downloadBlob,
+  exportLapCardPng,
+  loadDriverTag,
+} from '../brand/lapCard';
 import { BrandMark } from './BrandMark';
 import { formatTime } from '../game/storage';
 import type { HudSnapshot } from '../game/types';
@@ -8,6 +14,7 @@ interface FinishModalProps {
   hud: HudSnapshot;
   onRaceAgain: () => void;
   onChangeTrack: () => void;
+  onOpenShareCard: () => void;
 }
 
 function ordinal(n: number): string {
@@ -21,12 +28,32 @@ export const FinishModal: React.FC<FinishModalProps> = ({
   hud,
   onRaceAgain,
   onChangeTrack,
+  onOpenShareCard,
 }) => {
   const isNewRecord = hud.newRaceRecord || hud.newLapRecord;
+  const [downloading, setDownloading] = useState(false);
+  const [quickSaved, setQuickSaved] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+
+  const handleQuickDownload = async () => {
+    setDownloading(true);
+    setDownloadError(null);
+    try {
+      const data = buildLapCardDataFromHud(hud, loadDriverTag());
+      const { blob, filename } = await exportLapCardPng(data, 'card');
+      downloadBlob(blob, filename);
+      setQuickSaved(true);
+      window.setTimeout(() => setQuickSaved(false), 2000);
+    } catch {
+      setDownloadError('Could not export lap card PNG.');
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#171A21]/38 p-4 backdrop-blur-[2px]">
-      <div className="ceramic-card-solid w-full max-w-md rounded-3xl p-5 sm:p-6">
+    <div className="fixed inset-0 z-30 flex items-center justify-center overflow-y-auto bg-[#171A21]/38 p-4 backdrop-blur-[2px]">
+      <div className="ceramic-card-solid my-auto w-full max-w-md rounded-3xl p-5 sm:p-6">
         {/* Official Rally Timing Slip Header */}
         <div className="flex items-start justify-between gap-2 border-b border-dashed border-[#171A21]/20 pb-4">
           <div className="flex items-start gap-3">
@@ -120,7 +147,39 @@ export const FinishModal: React.FC<FinishModalProps> = ({
           </div>
         )}
 
-        <div className="mt-5 flex flex-col gap-2 sm:flex-row">
+        {/* Compact Share Card + One-Click PNG Download row */}
+        <div className="mt-4 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenShareCard}
+            className="ceramic-btn flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-full bg-white px-4 py-2.5 text-xs font-extrabold tracking-wide text-[#171A21] uppercase"
+          >
+            <ImageIcon className="h-3.5 w-3.5 text-[#1E4ED8]" aria-hidden="true" />
+            SHARE CARD
+          </button>
+          <button
+            type="button"
+            disabled={downloading}
+            onClick={() => void handleQuickDownload()}
+            aria-label="Download lap card PNG"
+            title="Download 1200×630 lap card PNG"
+            className="ceramic-btn flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white text-[#171A21] disabled:opacity-60"
+          >
+            {quickSaved ? (
+              <Check className="h-4 w-4 text-[#1C9B68]" aria-hidden="true" />
+            ) : (
+              <Download className="h-4 w-4 text-[#E6392E]" aria-hidden="true" />
+            )}
+          </button>
+        </div>
+
+        {downloadError && (
+          <p className="mt-2 text-center text-[11px] font-bold text-[#9B1C14]" role="alert">
+            {downloadError}
+          </p>
+        )}
+
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
           <button
             type="button"
             data-start="true"

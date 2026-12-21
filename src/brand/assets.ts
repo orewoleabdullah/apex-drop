@@ -223,39 +223,57 @@ export function buildOgImageSvg(): string {
       <path d="M-20 -42 H32 L-16 42 H-54 Z" fill="#FFFFFF" fill-opacity="0.16"/>
     </g>
 
-    <!-- LEFT EDITORIAL BRAND LOCKUP (Inside 1080x510 safe zone, no pills/dots/eyes) -->
-    <g transform="translate(76 112)">
-      <!-- New Car-Racing Enamel Emblem (single source of truth from src/brand/logo.ts) -->
-      <g transform="translate(0 0) scale(1.22)">
-        <rect x="2" y="2" width="60" height="60" rx="14" ry="14" fill="${TOKENS.vermilion}"/>
-        <path d="M16 3 H48 C55 3 61 9 61 16 V19 C46 13 18 13 3 19 V16 C3 9 9 3 16 3 Z" fill="${TOKENS.ivory}" fill-opacity="0.14"/>
-        <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="13.25" ry="13.25" fill="none" stroke="${TOKENS.ivory}" stroke-opacity="0.22" stroke-width="1.5"/>
+    <!-- LEFT EDITORIAL BRAND LOCKUP (Strict x=64px grid inside 1080x510 safe zone; no pills/dots/eyes) -->
+    <g transform="translate(64 0)">
+      <!-- A. Compact Brand Header Row (y: 72–124) -->
+      <g transform="translate(0 72) scale(0.8125)">
+        <rect x="2" y="2" width="60" height="60" rx="14.77" ry="14.77" fill="${TOKENS.vermilion}"/>
+        <path d="M16.77 3 H47.23 C54.8 3 61 9.2 61 16.77 V19 C46 13 18 13 3 19 V16.77 C3 9.2 9.2 3 16.77 3 Z" fill="${TOKENS.ivory}" fill-opacity="0.14"/>
+        <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="14" ry="14" fill="none" stroke="${TOKENS.ivory}" stroke-opacity="0.22" stroke-width="1.5"/>
         ${embeddedCarBadge}
       </g>
-      <text x="96" y="48" font-family="Space Grotesk, Plus Jakarta Sans, sans-serif" font-weight="800" font-size="22" letter-spacing="3.5" fill="${TOKENS.inkMuted}">GRAND PRIX</text>
+      <line x1="68" y1="83" x2="68" y2="113" stroke="${TOKENS.ink}" stroke-opacity="0.22" stroke-width="1"/>
+      <text x="84" y="103" font-family="Space Grotesk, Plus Jakarta Sans, sans-serif" font-weight="700" font-size="14" letter-spacing="2.52" fill="${TOKENS.ink}" fill-opacity="0.72">ARCADE DRIFT RACER</text>
 
-      <!-- Hero display title -->
-      <text x="-4" y="182" font-family="Space Grotesk, Plus Jakarta Sans, sans-serif" font-weight="800" font-size="92" letter-spacing="-3" fill="${TOKENS.ink}">APEX</text>
-      <text x="-4" y="268" font-family="Space Grotesk, Plus Jakarta Sans, sans-serif" font-weight="800" font-size="92" letter-spacing="-3" fill="${TOKENS.ink}">DROP</text>
+      <!-- B. Dominant Stacked Hero Wordmark (y: 168–358) -->
+      <text x="-3" y="248" font-family="Space Grotesk, Plus Jakarta Sans, sans-serif" font-weight="800" font-size="96" letter-spacing="-4.3" fill="${TOKENS.ink}">APEX</text>
+      <text x="-3" y="336" font-family="Space Grotesk, Plus Jakarta Sans, sans-serif" font-weight="800" font-size="96" letter-spacing="-4.3" fill="${TOKENS.ink}">DROP</text>
 
-      <!-- Compact Vermilion 3D enamel block badge -->
-      <g transform="translate(260 198)">
-        <rect x="0" y="0" width="114" height="66" rx="18" fill="${TOKENS.vermilion}"/>
-        <rect x="0" y="0" width="114" height="66" rx="18" fill="none" stroke="#9F1E16" stroke-opacity="0.35" stroke-width="2"/>
-        <text x="57" y="47" text-anchor="middle" font-family="Space Grotesk, Plus Jakarta Sans, sans-serif" font-weight="800" font-size="40" letter-spacing="-1" fill="${TOKENS.ivory}">3D</text>
+      <!-- Sculpted Rectangular 3D Enamel Stamp Block (rx=6, aligned with DROP cap-height) -->
+      <g transform="translate(274 268)">
+        <rect x="0" y="0" width="102" height="68" rx="6" ry="6" fill="${TOKENS.vermilion}"/>
+        <line x1="6" y1="1.5" x2="96" y2="1.5" stroke="#FFFFFF" stroke-opacity="0.28" stroke-width="1.5" stroke-linecap="round"/>
+        <rect x="0.75" y="0.75" width="100.5" height="66.5" rx="5.5" ry="5.5" fill="none" stroke="#9F1E16" stroke-opacity="0.32" stroke-width="1.5"/>
+        <text x="51" y="49" text-anchor="middle" font-family="Space Grotesk, Plus Jakarta Sans, sans-serif" font-weight="800" font-size="44" letter-spacing="-1" fill="${TOKENS.ivory}">3D</text>
       </g>
 
-      <!-- Crisp 1-line subtitle (no pill, no dot, no eye icon) -->
-      <text x="0" y="324" font-family="Plus Jakarta Sans, sans-serif" font-weight="600" font-size="20.5" fill="${TOKENS.inkMuted}">Pure browser drift physics. Zero downloads.</text>
+      <!-- Crisp Racing Livery Accent Rule beneath DROP 3D -->
+      <rect x="0" y="356" width="72" height="5" fill="${TOKENS.vermilion}"/>
+      <rect x="78" y="356" width="22" height="5" fill="${TOKENS.gold}"/>
+      <line x1="106" y1="358.5" x2="394" y2="358.5" stroke="${TOKENS.ink}" stroke-opacity="0.16" stroke-width="1"/>
 
-      <!-- Hairline metadata footer row (no pill container, no dots) -->
-      <line x1="0" y1="364" x2="430" y2="364" stroke="${TOKENS.ink}" stroke-opacity="0.16" stroke-width="1.5"/>
-      <g transform="translate(0 384)">
-        <g transform="translate(0 -4) scale(0.14)">
-          <path d="M40 165 C20 110 45 42 120 38 C185 35 215 95 270 86 C315 78 338 118 320 156 C298 202 210 198 158 182 C108 166 56 208 40 165 Z"
-                fill="none" stroke="${TOKENS.vermilion}" stroke-width="28" stroke-linejoin="round"/>
-        </g>
-        <text x="58" y="16" font-family="JetBrains Mono, ui-monospace, monospace" font-weight="700" font-size="13.5" letter-spacing="0.8" fill="${TOKENS.ink}">60 FPS | 3 CIRCUITS | TIME TRIAL GHOST</text>
+      <!-- C. Clean Two-Line Tagline (y: 388–454) -->
+      <text x="0" y="406" font-family="Plus Jakarta Sans, sans-serif" font-weight="500" font-size="23" fill="${TOKENS.ink}" fill-opacity="0.82">Crisp 3D drift physics.</text>
+      <text x="0" y="437" font-family="Plus Jakarta Sans, sans-serif" font-weight="500" font-size="23" fill="${TOKENS.ink}" fill-opacity="0.82">Instant play in your browser.</text>
+
+      <!-- D. Structured 3-Column Telemetry Spec Bar (y: 484–554, >= 45px ivory gutter before gravel) -->
+      <line x1="0" y1="484" x2="380" y2="484" stroke="${TOKENS.ink}" stroke-opacity="0.15" stroke-width="1"/>
+
+      <g transform="translate(0 502)">
+        <text x="0" y="26" font-family="JetBrains Mono, ui-monospace, monospace" font-weight="700" font-size="25" fill="${TOKENS.ink}">03</text>
+        <text x="0" y="46" font-family="Plus Jakarta Sans, sans-serif" font-weight="700" font-size="10.5" letter-spacing="1.4" fill="${TOKENS.ink}" fill-opacity="0.58">CIRCUITS</text>
+      </g>
+      <line x1="96" y1="504" x2="96" y2="549" stroke="${TOKENS.ink}" stroke-opacity="0.14" stroke-width="1"/>
+
+      <g transform="translate(114 502)">
+        <text x="0" y="26" font-family="JetBrains Mono, ui-monospace, monospace" font-weight="700" font-size="25" fill="${TOKENS.ink}">60 FPS</text>
+        <text x="0" y="46" font-family="Plus Jakarta Sans, sans-serif" font-weight="700" font-size="10.5" letter-spacing="1.4" fill="${TOKENS.ink}" fill-opacity="0.58">PURE WEBGL</text>
+      </g>
+      <line x1="240" y1="504" x2="240" y2="549" stroke="${TOKENS.ink}" stroke-opacity="0.14" stroke-width="1"/>
+
+      <g transform="translate(258 502)">
+        <text x="0" y="26" font-family="JetBrains Mono, ui-monospace, monospace" font-weight="700" font-size="25" fill="${TOKENS.vermilion}">GHOST</text>
+        <text x="0" y="46" font-family="Plus Jakarta Sans, sans-serif" font-weight="700" font-size="10.5" letter-spacing="1.4" fill="${TOKENS.ink}" fill-opacity="0.58">TIME TRIAL</text>
       </g>
     </g>
   </g>
@@ -266,12 +284,26 @@ export const FAVICON_SVG = LOGO_BADGE_SVG;
 export const FAVICON_SQUARE_SVG = LOGO_FULL_BLEED_SVG;
 export const OG_IMAGE_SVG = buildOgImageSvg();
 
+/** Wait briefly for web fonts so exported PNGs render exact weights and kerning. */
+export async function awaitFontsReady(timeoutMs = 400): Promise<void> {
+  if (typeof document === 'undefined' || !document.fonts?.ready) return;
+  try {
+    await Promise.race([
+      document.fonts.ready.then(() => undefined),
+      new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+    ]);
+  } catch {
+    // Proceed cleanly with system fallback fonts if FontFaceSet rejects
+  }
+}
+
 /** Rasterize an SVG string into an HTMLCanvasElement at exact pixel dimensions. */
 export async function rasterizeSvgToCanvas(
   svgString: string,
   width: number,
   height: number
 ): Promise<HTMLCanvasElement> {
+  await awaitFontsReady(400);
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -315,8 +347,18 @@ export async function downloadSvgAsPng(
   filename: string
 ): Promise<void> {
   const canvas = await rasterizeSvgToCanvas(svgString, width, height);
-  const url = canvas.toDataURL('image/png');
-  triggerDownload(url, filename);
+  await new Promise<void>((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        reject(new Error('PNG export failed'));
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      triggerDownload(url, filename);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      resolve();
+    }, 'image/png');
+  });
 }
 
 export function downloadSvgFile(svgString: string, filename: string): void {

@@ -301,6 +301,11 @@ export interface HudSnapshot {
   newRaceRecord: boolean;
   bestSectorSplits: number[];
   playerLapSectorSplits: number[];
+  topSpeedKmh: number;
+  driftBoostCount: number;
+  previousBestRaceTime: number | null;
+  previousBestLapTime: number | null;
+  previousBestSectorSplits: number[];
   standings: StandingRow[];
   minimapCars: MinimapCar[];
   trackRecords: Record<TrackId, SavedTrackRecord>;
