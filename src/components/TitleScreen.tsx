@@ -8,9 +8,11 @@ import {
   Play,
   Settings2,
   Timer,
+  Trophy,
 } from 'lucide-react';
 import { BrandMark } from './BrandMark';
 import { CoinIcon } from './CoinIcon';
+import { LevelSelect } from './LevelSelect';
 import { PLAYER_LIVERIES } from '../game/liveries';
 import { formatTime } from '../game/storage';
 import { TRACKS } from '../game/tracks';
@@ -20,6 +22,7 @@ import type { CameraMode, GraphicsQuality, HudSnapshot, RaceMode, TrackId } from
 interface TitleScreenProps {
   hud: HudSnapshot;
   onSelectMode: (mode: RaceMode) => void;
+  onSelectLevel: (levelId: number) => void;
   onSelectTrack: (trackId: TrackId) => void;
   onSelectLivery: (liveryId: string) => void;
   onSetCameraMode: (mode: CameraMode) => void;
@@ -38,6 +41,7 @@ const CAMERA_OPTIONS: Array<{ id: CameraMode; label: string }> = [
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   hud,
   onSelectMode,
+  onSelectLevel,
   onSelectTrack,
   onSelectLivery,
   onSetCameraMode,
@@ -139,7 +143,21 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               >
                 <button
                   type="button"
+                  onClick={() => onSelectMode('levels')}
+                  data-testid="mode-btn-levels"
+                  className={`flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold whitespace-nowrap shrink-0 transition-all ${
+                    hud.mode === 'levels'
+                      ? 'bg-[#E6392E] text-[#FAF6EE] shadow-sm'
+                      : 'text-[#5A6170] hover:text-[#171A21]'
+                  }`}
+                >
+                  <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
+                  LEVELS
+                </button>
+                <button
+                  type="button"
                   onClick={() => onSelectMode('race')}
+                  data-testid="mode-btn-race"
                   className={`flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold whitespace-nowrap shrink-0 transition-all ${
                     hud.mode === 'race'
                       ? 'bg-[#171A21] text-[#FAF6EE] shadow-sm'
@@ -152,6 +170,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectMode('timetrial')}
+                  data-testid="mode-btn-timetrial"
                   className={`flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold whitespace-nowrap shrink-0 transition-all ${
                     hud.mode === 'timetrial'
                       ? 'bg-[#171A21] text-[#FAF6EE] shadow-sm'
@@ -248,78 +267,86 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </div>
             </div>
 
-            {/* Row 2: 3 Circuit cards with mini SVG loop & palette accent */}
-            <div className="mt-2.5 grid grid-cols-3 gap-2 sm:gap-2.5" role="group" aria-label="Select circuit">
-              {TRACKS.map((track) => {
-                const selected = hud.trackId === track.id;
-                const rec = hud.trackRecords[track.id];
-                const swatch = TRACK_SWATCHES[track.id];
-                return (
-                  <button
-                    key={track.id}
-                    type="button"
-                    onClick={() => onSelectTrack(track.id)}
-                    aria-pressed={selected}
-                    className={`group flex cursor-pointer flex-col justify-between rounded-2xl border p-2 text-left transition-all sm:p-2.5 ${
-                      selected
-                        ? 'border-[#171A21]/30 bg-white shadow-[0_8px_20px_-8px_rgba(23,26,33,0.22),inset_0_1px_0_rgba(255,255,255,0.95)] ring-2 ring-[#E6392E]/85'
-                        : 'border-[#171A21]/10 bg-[#ECE5D6]/65 hover:bg-white/85'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-1.5">
-                      <div className="min-w-0">
-                        <div className="font-display truncate text-xs font-bold leading-tight text-[#171A21] sm:text-sm">
-                          <span className="sm:hidden">{track.name.split(' ')[0]}</span>
-                          <span className="hidden sm:inline">{track.name}</span>
-                        </div>
-                        <div className="mt-0.5 truncate text-[9px] font-semibold text-[#5A6170] sm:text-[10px]">
-                          <span className="sm:hidden">{track.difficulty}</span>
-                          <span className="hidden sm:inline">
-                            {track.region} · {track.difficulty}
-                          </span>
-                        </div>
-                      </div>
-                      <span
-                        className="mt-0.5 h-2.5 w-2.5 shrink-0 rounded-full border border-[#171A21]/15"
-                        style={{ backgroundColor: swatch.accent }}
-                        aria-hidden="true"
-                      />
-                    </div>
-
-                    {/* Mini SVG track silhouette */}
-                    <div
-                      className="my-1.5 flex h-9 w-full items-center justify-center rounded-xl border border-[#171A21]/8 sm:h-12"
-                      style={{ backgroundColor: swatch.minimapBg }}
+            {/* Row 2: Championship Ladder (LEVELS) OR 3 Circuit cards */}
+            {hud.mode === 'levels' ? (
+              <LevelSelect
+                selectedLevelId={hud.selectedLevelId}
+                progress={hud.levelProgress}
+                onSelectLevel={onSelectLevel}
+              />
+            ) : (
+              <div className="mt-2.5 grid grid-cols-3 gap-2 sm:gap-2.5" role="group" aria-label="Select circuit">
+                {TRACKS.map((track) => {
+                  const selected = hud.trackId === track.id;
+                  const rec = hud.trackRecords[track.id];
+                  const swatch = TRACK_SWATCHES[track.id];
+                  return (
+                    <button
+                      key={track.id}
+                      type="button"
+                      onClick={() => onSelectTrack(track.id)}
+                      aria-pressed={selected}
+                      className={`group flex cursor-pointer flex-col justify-between rounded-2xl border p-2 text-left transition-all sm:p-2.5 ${
+                        selected
+                          ? 'border-[#171A21]/30 bg-white shadow-[0_8px_20px_-8px_rgba(23,26,33,0.22),inset_0_1px_0_rgba(255,255,255,0.95)] ring-2 ring-[#E6392E]/85'
+                          : 'border-[#171A21]/10 bg-[#ECE5D6]/65 hover:bg-white/85'
+                      }`}
                     >
-                      <svg viewBox={track.svgViewBox} className="h-full w-full p-1" aria-hidden="true">
-                        <path
-                          d={track.svgPath}
-                          fill="none"
-                          stroke={selected ? swatch.accent : '#171A21'}
-                          strokeOpacity={selected ? 0.25 : 0.14}
-                          strokeWidth="30"
-                          strokeLinejoin="round"
-                          strokeLinecap="round"
+                      <div className="flex items-start justify-between gap-1.5">
+                        <div className="min-w-0">
+                          <div className="font-display truncate text-xs font-bold leading-tight text-[#171A21] sm:text-sm">
+                            <span className="sm:hidden">{track.name.split(' ')[0]}</span>
+                            <span className="hidden sm:inline">{track.name}</span>
+                          </div>
+                          <div className="mt-0.5 truncate text-[9px] font-semibold text-[#5A6170] sm:text-[10px]">
+                            <span className="sm:hidden">{track.difficulty}</span>
+                            <span className="hidden sm:inline">
+                              {track.region} · {track.difficulty}
+                            </span>
+                          </div>
+                        </div>
+                        <span
+                          className="mt-0.5 h-2.5 w-2.5 shrink-0 rounded-full border border-[#171A21]/15"
+                          style={{ backgroundColor: swatch.accent }}
+                          aria-hidden="true"
                         />
-                        <path
-                          d={track.svgPath}
-                          fill="none"
-                          stroke={selected ? swatch.accent : swatch.minimapRoad}
-                          strokeWidth="14"
-                          strokeLinejoin="round"
-                          strokeLinecap="round"
-                        />
-                      </svg>
-                    </div>
+                      </div>
 
-                    <div className="flex items-center justify-between text-[9px] font-bold sm:text-[10px]">
-                      <span className="text-[#5A6170] uppercase">Best</span>
-                      <span className="font-mono-tab text-[#171A21]">{formatTime(rec?.bestLapTime)}</span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+                      {/* Mini SVG track silhouette */}
+                      <div
+                        className="my-1.5 flex h-9 w-full items-center justify-center rounded-xl border border-[#171A21]/8 sm:h-12"
+                        style={{ backgroundColor: swatch.minimapBg }}
+                      >
+                        <svg viewBox={track.svgViewBox} className="h-full w-full p-1" aria-hidden="true">
+                          <path
+                            d={track.svgPath}
+                            fill="none"
+                            stroke={selected ? swatch.accent : '#171A21'}
+                            strokeOpacity={selected ? 0.25 : 0.14}
+                            strokeWidth="30"
+                            strokeLinejoin="round"
+                            strokeLinecap="round"
+                          />
+                          <path
+                            d={track.svgPath}
+                            fill="none"
+                            stroke={selected ? swatch.accent : swatch.minimapRoad}
+                            strokeWidth="14"
+                            strokeLinejoin="round"
+                            strokeLinecap="round"
+                          />
+                        </svg>
+                      </div>
+
+                      <div className="flex items-center justify-between text-[9px] font-bold sm:text-[10px]">
+                        <span className="text-[#5A6170] uppercase">Best</span>
+                        <span className="font-mono-tab text-[#171A21]">{formatTime(rec?.bestLapTime)}</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Sculpted Vermilion Lacquer primary CTA */}
@@ -331,7 +358,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               className="enamel-cta flex w-full cursor-pointer items-center justify-center gap-2 rounded-3xl px-6 py-3 font-display text-2xl font-extrabold tracking-tight lg:flex-col lg:gap-1.5 lg:py-3.5"
             >
               <Play className="h-6 w-6 fill-current lg:h-8 lg:w-8" aria-hidden="true" />
-              <span>PLAY RACE</span>
+              <span>
+                {hud.mode === 'levels'
+                  ? `PLAY LV ${String(hud.selectedLevelId).padStart(2, '0')}`
+                  : hud.mode === 'timetrial'
+                  ? 'START TRIAL'
+                  : 'PLAY RACE'}
+              </span>
             </button>
           </div>
         </div>

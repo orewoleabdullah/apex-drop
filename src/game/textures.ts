@@ -291,6 +291,8 @@ export interface TrackTextureSet {
   coinFaceApexMap: THREE.CanvasTexture;
   coinRimApexMap: THREE.CanvasTexture;
   coinShadowMap: THREE.CanvasTexture;
+  wetMap: THREE.CanvasTexture;
+  dustMap: THREE.CanvasTexture;
   waterMap: THREE.CanvasTexture | null;
   dispose: () => void;
 }
@@ -573,6 +575,56 @@ export function createTrackTextures(
   const coinRimApexMap = track(createCoinRimTexture(true));
   const coinShadowMap = track(createCoinShadowTexture());
 
+  // 14. Slick zone surface decals (wet slate-blue water sheen & dusty desert ochre)
+  const makeSlick = (kind: 'wet' | 'dust'): THREE.CanvasTexture => {
+    const [sc, sctx] = makeCanvas(256, 256);
+    sctx.clearRect(0, 0, 256, 256);
+    const rg = sctx.createRadialGradient(128, 128, 28, 128, 128, 122);
+    if (kind === 'wet') {
+      rg.addColorStop(0.0, 'rgba(62, 134, 186, 0.72)');
+      rg.addColorStop(0.55, 'rgba(72, 150, 200, 0.48)');
+      rg.addColorStop(0.84, 'rgba(130, 198, 238, 0.24)');
+      rg.addColorStop(1.0, 'rgba(130, 198, 238, 0.0)');
+    } else {
+      rg.addColorStop(0.0, 'rgba(210, 158, 92, 0.68)');
+      rg.addColorStop(0.55, 'rgba(196, 140, 74, 0.44)');
+      rg.addColorStop(0.84, 'rgba(228, 184, 120, 0.22)');
+      rg.addColorStop(1.0, 'rgba(228, 184, 120, 0.0)');
+    }
+    sctx.fillStyle = rg;
+    sctx.fillRect(0, 0, 256, 256);
+
+    if (kind === 'wet') {
+      sctx.strokeStyle = 'rgba(255, 255, 255, 0.34)';
+      sctx.lineWidth = 3;
+      for (let i = 0; i < 6; i++) {
+        sctx.beginPath();
+        sctx.ellipse(
+          74 + (i * 23) % 108,
+          64 + (i * 31) % 128,
+          28 + (i % 3) * 10,
+          10 + (i % 2) * 5,
+          -0.2 + i * 0.08,
+          0,
+          Math.PI * 2
+        );
+        sctx.stroke();
+      }
+    } else {
+      for (let i = 0; i < 160; i++) {
+        const dx = 32 + rand() * 192;
+        const dy = 32 + rand() * 192;
+        if (Math.hypot(dx - 128, dy - 128) > 106) continue;
+        sctx.fillStyle = i % 2 === 0 ? 'rgba(255, 236, 198, 0.32)' : 'rgba(128, 76, 30, 0.22)';
+        sctx.fillRect(dx, dy, 4 + rand() * 5, 2.5 + rand() * 3.5);
+      }
+    }
+    return track(finalizeTexture(sc, { srgb: true, wrap: THREE.ClampToEdgeWrapping }));
+  };
+
+  const wetMap = makeSlick('wet');
+  const dustMap = makeSlick('dust');
+
   return {
     asphaltMap,
     asphaltBump,
@@ -591,6 +643,8 @@ export function createTrackTextures(
     coinFaceApexMap,
     coinRimApexMap,
     coinShadowMap,
+    wetMap,
+    dustMap,
     waterMap,
     dispose: () => {
       for (const tex of all) tex.dispose();

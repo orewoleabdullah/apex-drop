@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Award, Check, Download, Image as ImageIcon, Map, RotateCcw } from 'lucide-react';
+import { Award, Check, ChevronRight, Circle, Download, Image as ImageIcon, Map, RotateCcw } from 'lucide-react';
 import {
   buildLapCardDataFromHud,
   downloadBlob,
@@ -8,12 +8,14 @@ import {
 } from '../brand/lapCard';
 import { BrandMark } from './BrandMark';
 import { CoinIcon } from './CoinIcon';
+import { EnamelStar } from './LevelSelect';
 import { formatTime } from '../game/storage';
 import type { HudSnapshot } from '../game/types';
 
 interface FinishModalProps {
   hud: HudSnapshot;
   onRaceAgain: () => void;
+  onNextLevel: () => void;
   onChangeTrack: () => void;
   onOpenShareCard: () => void;
 }
@@ -28,6 +30,7 @@ function ordinal(n: number): string {
 export const FinishModal: React.FC<FinishModalProps> = ({
   hud,
   onRaceAgain,
+  onNextLevel,
   onChangeTrack,
   onOpenShareCard,
 }) => {
@@ -60,23 +63,92 @@ export const FinishModal: React.FC<FinishModalProps> = ({
           <div className="flex items-start gap-3">
             <BrandMark variant="badge" size={42} className="mt-0.5 h-10 w-10 shrink-0" />
             <div>
-              <div className="text-[10px] font-bold tracking-[0.16em] text-[#5A6170] uppercase">
-                Official Timing Slip · {hud.mode === 'timetrial' ? 'Time Trial' : 'Grand Prix'}
+              <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold tracking-[0.16em] text-[#5A6170] uppercase">
+                <span>
+                  {hud.mode === 'levels'
+                    ? `Championship · LV ${String(hud.activeLevelId ?? hud.selectedLevelId).padStart(2, '0')}`
+                    : `Official Timing Slip · ${hud.mode === 'timetrial' ? 'Time Trial' : 'Grand Prix'}`}
+                </span>
+                {hud.isReversed && (
+                  <span className="rounded bg-[#E6392E] px-1.5 py-0.5 font-display text-[9px] font-extrabold leading-none text-[#FAF6EE]">
+                    REV
+                  </span>
+                )}
               </div>
-              <h2 className="font-display mt-1 text-3xl font-extrabold leading-none text-[#171A21] sm:text-4xl">
-                {hud.mode === 'timetrial' ? 'FINISH' : `${ordinal(hud.position)} PLACE`}
+              <h2
+                className={`font-display mt-1 text-2xl font-extrabold leading-none sm:text-3xl ${
+                  hud.mode === 'levels'
+                    ? hud.levelPassed
+                      ? 'text-[#1C9B68]'
+                      : 'text-[#E6392E]'
+                    : 'text-[#171A21]'
+                }`}
+              >
+                {hud.mode === 'levels'
+                  ? hud.levelPassed
+                    ? 'LEVEL CLEARED'
+                    : 'RACE FAILED — TRY AGAIN'
+                  : hud.mode === 'timetrial'
+                  ? 'FINISH'
+                  : `${ordinal(hud.position)} PLACE`}
               </h2>
-              <p className="mt-1 text-xs font-semibold text-[#5A6170]">{hud.trackName}</p>
+              <p className="mt-1 text-xs font-semibold text-[#5A6170]">
+                {hud.mode === 'levels' && hud.activeLevelName
+                  ? `${hud.activeLevelName} · ${hud.trackName}`
+                  : hud.trackName}
+              </p>
             </div>
           </div>
 
-          {isNewRecord && (
+          {isNewRecord && hud.mode !== 'levels' && (
             <div className="flex items-center gap-1 rounded-full border border-[#C99600]/40 bg-[#F2B705] px-3 py-1 text-[10px] font-extrabold text-[#171A21] uppercase shadow-sm">
               <Award className="h-3.5 w-3.5" aria-hidden="true" />
               New Record
             </div>
           )}
         </div>
+
+        {/* Enamel Star seals & objective checklist in LEVELS mode */}
+        {hud.mode === 'levels' && (
+          <div className="mt-4 rounded-2xl border border-[#171A21]/10 bg-white/85 p-3.5">
+            <div className="flex items-center justify-center gap-3 pb-2.5">
+              {[1, 2, 3].map((s) => (
+                <div
+                  key={s}
+                  className={hud.levelStarsEarned >= s ? 'animate-capsule-pop' : 'opacity-65'}
+                  style={hud.levelStarsEarned >= s ? { animationDelay: `${(s - 1) * 90}ms` } : undefined}
+                >
+                  <EnamelStar filled={hud.levelStarsEarned >= s} size={34} />
+                </div>
+              ))}
+            </div>
+            {hud.levelUnlockedNext && (
+              <div className="mb-2.5 rounded-full bg-[#1C9B68]/15 px-3 py-1 text-center font-display text-xs font-extrabold tracking-wide text-[#116443] uppercase">
+                Next Level Unlocked!
+              </div>
+            )}
+            <div className="space-y-1.5 border-t border-dashed border-[#171A21]/15 pt-2.5">
+              {hud.levelStarCriteria.map((crit) => (
+                <div
+                  key={crit.star}
+                  className={`flex items-center gap-2 text-xs font-bold ${
+                    crit.met ? 'text-[#171A21]' : 'text-[#5A6170]'
+                  }`}
+                >
+                  {crit.met ? (
+                    <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#1C9B68] text-[#FAF6EE]">
+                      <Check className="h-3 w-3" aria-hidden="true" />
+                    </span>
+                  ) : (
+                    <Circle className="h-4 w-4 shrink-0 text-[#5A6170]/50" aria-hidden="true" />
+                  )}
+                  <span className="font-mono-tab text-[10px] text-[#5A6170]">★{crit.star}</span>
+                  <span>{crit.label}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Summary stat wells */}
         <div className="mt-4 grid grid-cols-2 gap-2.5">
@@ -99,7 +171,7 @@ export const FinishModal: React.FC<FinishModalProps> = ({
         </div>
 
         {/* Standings slip with dotted leaders */}
-        {hud.mode === 'race' && (
+        {hud.mode !== 'timetrial' && (
           <div className="mt-4 rounded-2xl border border-[#171A21]/10 bg-white/85 px-3.5 py-2">
             {hud.standings.map((row) => (
               <div
@@ -181,6 +253,13 @@ export const FinishModal: React.FC<FinishModalProps> = ({
               <span className="timing-leader h-2 flex-1" aria-hidden="true" />
               <span className="font-mono-tab font-bold text-[#1C9B68]">+{hud.finishPurse}</span>
             </div>
+            {hud.levelStarBounty > 0 && (
+              <div className="flex items-center gap-2 text-[#171A21]/85">
+                <span className="font-semibold whitespace-nowrap">Star Bounty</span>
+                <span className="timing-leader h-2 flex-1" aria-hidden="true" />
+                <span className="font-mono-tab font-bold text-[#C99600]">+{hud.levelStarBounty}</span>
+              </div>
+            )}
             <div className="mt-1.5 flex items-center gap-2 border-t border-dashed border-[#171A21]/18 pt-1.5 font-extrabold text-[#171A21]">
               <span className="font-display text-xs uppercase whitespace-nowrap">Run Total</span>
               <span className="timing-leader h-2 flex-1" aria-hidden="true" />
@@ -225,23 +304,55 @@ export const FinishModal: React.FC<FinishModalProps> = ({
         )}
 
         <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-          <button
-            type="button"
-            data-start="true"
-            onClick={onRaceAgain}
-            className="enamel-cta flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-full px-4 py-3 font-display text-lg font-extrabold"
-          >
-            <RotateCcw className="h-4 w-4" aria-hidden="true" />
-            RACE AGAIN
-          </button>
-          <button
-            type="button"
-            onClick={onChangeTrack}
-            className="ceramic-btn flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-full bg-[#ECE5D6] px-4 py-3 font-display text-lg font-bold text-[#171A21]"
-          >
-            <Map className="h-4 w-4" aria-hidden="true" />
-            TRACKS
-          </button>
+          {hud.mode === 'levels' && hud.levelPassed && (hud.activeLevelId ?? 0) < 9 ? (
+            <>
+              <button
+                type="button"
+                data-start="true"
+                onClick={onNextLevel}
+                className="enamel-cta flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full px-4 py-3 font-display text-lg font-extrabold"
+              >
+                NEXT LEVEL
+                <ChevronRight className="h-5 w-5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={onRaceAgain}
+                className="ceramic-btn flex cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[#ECE5D6] px-4 py-3 font-display text-base font-bold text-[#171A21]"
+              >
+                <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                RETRY
+              </button>
+              <button
+                type="button"
+                onClick={onChangeTrack}
+                className="ceramic-btn flex cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[#ECE5D6] px-4 py-3 font-display text-base font-bold text-[#171A21]"
+              >
+                <Map className="h-4 w-4" aria-hidden="true" />
+                LEVELS
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                data-start="true"
+                onClick={onRaceAgain}
+                className="enamel-cta flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-full px-4 py-3 font-display text-lg font-extrabold"
+              >
+                <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                {hud.mode === 'levels' ? 'RETRY' : 'RACE AGAIN'}
+              </button>
+              <button
+                type="button"
+                onClick={onChangeTrack}
+                className="ceramic-btn flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-full bg-[#ECE5D6] px-4 py-3 font-display text-lg font-bold text-[#171A21]"
+              >
+                <Map className="h-4 w-4" aria-hidden="true" />
+                {hud.mode === 'levels' ? 'LEVELS' : 'TRACKS'}
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>

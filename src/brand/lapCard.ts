@@ -7,7 +7,7 @@ import { awaitFontsReady } from './assets';
 import { LOGO_BADGE_SVG } from './logo';
 import { getLiveryById } from '../game/liveries';
 import { formatDelta, formatTime } from '../game/storage';
-import { getTrack, toMinimapPoint } from '../game/tracks';
+import { getTrackVariant, toMinimapPoint } from '../game/tracks';
 import { TOKENS, TRACK_SWATCHES } from '../theme/tokens';
 import type { HudSnapshot, TrackId } from '../game/types';
 
@@ -48,6 +48,9 @@ export interface LapCardData {
   driverTag?: string;
   dateLabel: string;
   shareHost: string;
+  levelId?: number;
+  isReversed?: boolean;
+  starsEarned?: 0 | 1 | 2 | 3;
 }
 
 const DRIVER_TAG_KEY = 'apex_drop_driver_tag_v1';
@@ -167,7 +170,7 @@ export function buildLapCardFilename(data: LapCardData, format: LapCardFormat): 
 }
 
 export function buildLapCardDataFromHud(hud: HudSnapshot, driverTag = ''): LapCardData {
-  const track = getTrack(hud.trackId);
+  const track = getTrackVariant(hud.trackId, hud.isReversed);
   const playerRow = hud.standings.find((r) => r.isPlayer);
   const livery = playerRow?.livery ?? getLiveryById(hud.selectedLiveryId);
   const isTimeTrial = hud.mode === 'timetrial';
@@ -229,6 +232,9 @@ export function buildLapCardDataFromHud(hud: HudSnapshot, driverTag = ''): LapCa
     driverTag: sanitizeDriverTag(driverTag).trim() || undefined,
     dateLabel: formatPosterDate(),
     shareHost: resolveShareHost(),
+    levelId: hud.mode === 'levels' && hud.activeLevelId ? hud.activeLevelId : undefined,
+    isReversed: hud.isReversed || undefined,
+    starsEarned: hud.mode === 'levels' ? hud.levelStarsEarned : undefined,
   };
 }
 
@@ -510,7 +516,7 @@ function drawCircuitPlate(
   h: number,
   carScale = 1.0
 ): void {
-  const track = getTrack(data.trackId);
+  const track = getTrackVariant(data.trackId, Boolean(data.isReversed));
 
   ctx.save();
   // Recessed sand plate container
@@ -881,6 +887,41 @@ function drawNewRecordSeal(
   ctx.restore();
 }
 
+function drawEnamelStarsRow(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  earned: number,
+  size: number,
+  gap: number
+): void {
+  const drawStar = (x: number, y: number, r: number, filled: boolean) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const rad = i % 2 === 0 ? r : r * 0.45;
+      const px = Math.cos(a) * rad;
+      const py = Math.sin(a) * rad;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = filled ? TOKENS.gold : 'rgba(23, 26, 33, 0.14)';
+    ctx.fill();
+    ctx.strokeStyle = filled ? TOKENS.vermilion : 'rgba(23, 26, 33, 0.35)';
+    ctx.lineWidth = Math.max(1.5, r * 0.12);
+    ctx.stroke();
+    ctx.restore();
+  };
+  const step = size * 2 + gap;
+  const startX = cx - step;
+  for (let i = 0; i < 3; i++) {
+    drawStar(startX + i * step, cy, size, i < earned);
+  }
+}
+
 function drawTimingRow(
   ctx: CanvasRenderingContext2D,
   label: string,
@@ -936,13 +977,16 @@ function renderCardLayout(
   drawCropTicks(ctx, W, H, 22, 14);
 
   // Header
+  const levelTag = data.levelId ? `LV ${String(data.levelId).padStart(2, '0')}${data.isReversed ? ' REV' : ''}` : null;
   drawBrandHeader(
     ctx,
     logoImg,
     M,
     M,
     1.0,
-    `${data.mode === 'time-trial' ? 'TIME TRIAL' : 'QUICK RACE'}  /  ${data.trackCode}`,
+    levelTag
+      ? `${levelTag}  /  ${data.trackCode}`
+      : `${data.mode === 'time-trial' ? 'TIME TRIAL' : 'QUICK RACE'}  /  ${data.trackCode}`,
     W - M
   );
 
@@ -959,7 +1003,11 @@ function renderCardLayout(
   const leftW = 548;
 
   const isTT = data.mode === 'time-trial';
-  const heroLabel = isTT ? 'TIME TRIAL  ·  BEST LAP' : `GRAND PRIX  ·  ${data.trackName}`;
+  const heroLabel = levelTag
+    ? `${levelTag}  ·  ${data.trackName}`
+    : isTT
+      ? 'TIME TRIAL  ·  BEST LAP'
+      : `GRAND PRIX  ·  ${data.trackName}`;
   ctx.fillStyle = 'rgba(23, 26, 33, 0.64)';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
@@ -1019,8 +1067,10 @@ function renderCardLayout(
     }
   }
 
-  // Enamel NEW RECORD Seal (only when isNewRecord === true)
-  if (data.isNewRecord) {
+  // Enamel NEW RECORD Seal or Championship Stars
+  if (typeof data.starsEarned === 'number' && data.levelId) {
+    drawEnamelStarsRow(ctx, leftX + leftW - 74, M + 148, data.starsEarned, 18, 12);
+  } else if (data.isNewRecord) {
     drawNewRecordSeal(ctx, leftX + leftW - 58, M + 150, 50);
   }
 
@@ -1104,13 +1154,16 @@ function renderStoryLayout(
   drawCropTicks(ctx, W, H, 30, 20);
 
   // Header
+  const levelTag = data.levelId ? `LV ${String(data.levelId).padStart(2, '0')}${data.isReversed ? ' REV' : ''}` : null;
   drawBrandHeader(
     ctx,
     logoImg,
     M,
     M + 10,
     1.32,
-    `${data.mode === 'time-trial' ? 'TIME TRIAL' : 'QUICK RACE'}  /  ${data.trackCode}`,
+    levelTag
+      ? `${levelTag}  /  ${data.trackCode}`
+      : `${data.mode === 'time-trial' ? 'TIME TRIAL' : 'QUICK RACE'}  /  ${data.trackCode}`,
     W - M
   );
 
@@ -1136,7 +1189,11 @@ function renderStoryLayout(
   ctx.fillStyle = 'rgba(23, 26, 33, 0.62)';
   ctx.font = '700 20px "Plus Jakarta Sans", sans-serif';
   ctx.fillText(
-    isTT ? `TIME TRIAL  ·  ${data.trackName}` : `GRAND PRIX  ·  ${data.trackName}`,
+    levelTag
+      ? `${levelTag}  ·  ${data.trackName}`
+      : isTT
+        ? `TIME TRIAL  ·  ${data.trackName}`
+        : `GRAND PRIX  ·  ${data.trackName}`,
     M,
     heroTop
   );
@@ -1186,8 +1243,10 @@ function renderStoryLayout(
     ctx.fillText(`BEST LAP  ${formatTime(data.bestLapMs / 1000)}`, M, secY);
   }
 
-  // Enamel NEW RECORD Seal (only when true)
-  if (data.isNewRecord) {
+  // Enamel NEW RECORD Seal or Championship Stars
+  if (typeof data.starsEarned === 'number' && data.levelId) {
+    drawEnamelStarsRow(ctx, W - M - 110, heroTop + 98, data.starsEarned, 28, 16);
+  } else if (data.isNewRecord) {
     drawNewRecordSeal(ctx, W - M - 88, heroTop + 112, 82);
   }
 
@@ -1207,7 +1266,7 @@ function renderStoryLayout(
   drawTimingRow(
     ctx,
     'Mode',
-    data.mode === 'time-trial' ? 'TIME TRIAL' : 'QUICK RACE',
+    levelTag ? `CHAMPIONSHIP ${levelTag}` : data.mode === 'time-trial' ? 'TIME TRIAL' : 'QUICK RACE',
     M,
     rowY,
     CW,

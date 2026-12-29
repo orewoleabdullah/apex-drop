@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { TrackTextureSet } from './textures';
-import type { SceneryProp, Track } from './types';
+import type { SceneryProp, SlickZoneDef, Track } from './types';
 
 export interface SailboatAnim {
   group: THREE.Group;
@@ -191,7 +191,13 @@ function buildBarrierWall(
   return mesh;
 }
 
-export function buildTrackScene(track: Track, textures: TrackTextureSet): BuiltTrack {
+export function buildTrackScene(
+  track: Track,
+  textures: TrackTextureSet,
+  opts?: { gridCount?: number; slickZones?: readonly SlickZoneDef[] }
+): BuiltTrack {
+  const gridCount = opts?.gridCount ?? 4;
+  const slickZones = opts?.slickZones ?? [];
   const group = new THREE.Group();
   const geoms: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
@@ -434,7 +440,7 @@ export function buildTrackScene(track: Track, textures: TrackTextureSet): BuiltT
   const gridBoxGeom = regGeom(new THREE.PlaneGeometry(2.8, 0.35));
   gridBoxGeom.rotateX(-Math.PI / 2);
   const n = track.samples.length;
-  for (let slot = 0; slot < 4; slot++) {
+  for (let slot = 0; slot < gridCount; slot++) {
     const rowsBehind = Math.floor(slot / 2);
     const lat = slot === 0 ? -3.2 : slot % 2 === 0 ? -3.2 : 3.2;
     const idx = (n - Math.round((7.5 + rowsBehind * 8.2) / track.sampleSpacing)) % n;
@@ -443,6 +449,51 @@ export function buildTrackScene(track: Track, textures: TrackTextureSet): BuiltT
     bar.position.set(sp.x + sp.rx * lat + sp.tx * 2.2, 0.031, sp.z + sp.rz * lat + sp.tz * 2.2);
     bar.rotation.y = Math.atan2(sp.tx, sp.tz);
     group.add(bar);
+  }
+
+  // 5b. Damp / dusty slick zone decals painted cleanly on tarmac (y = 0.036, polygonOffset)
+  if (slickZones.length > 0) {
+    const wetMat = regMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: textures.wetMap,
+        transparent: true,
+        opacity: 0.92,
+        roughness: 0.14,
+        metalness: 0.25,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      })
+    );
+    const dustMat = regMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: textures.dustMap,
+        transparent: true,
+        opacity: 0.9,
+        roughness: 0.96,
+        metalness: 0.0,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      })
+    );
+    for (const zone of slickZones) {
+      const midS = (zone.sStart + zone.sEnd) * 0.5;
+      const zLen = Math.max(8, zone.sEnd - zone.sStart);
+      const idx = Math.floor((midS / track.totalLength) * n) % n;
+      const sp = track.samples[idx];
+      const zGeom = regGeom(new THREE.PlaneGeometry(zone.halfWidth * 2.15, zLen * 1.12));
+      zGeom.rotateX(-Math.PI / 2);
+      const zMesh = new THREE.Mesh(zGeom, zone.kind === 'wet' ? wetMat : dustMat);
+      zMesh.position.set(sp.x + sp.rx * zone.lateralOffset, 0.036, sp.z + sp.rz * zone.lateralOffset);
+      zMesh.rotation.y = Math.atan2(sp.tx, sp.tz);
+      zMesh.receiveShadow = true;
+      group.add(zMesh);
+    }
   }
 
   // 6. Animated chevron boost pads (matte graphic high-contrast so they never wash out under sun)
@@ -508,7 +559,7 @@ export function buildTrackScene(track: Track, textures: TrackTextureSet): BuiltT
       const face = new THREE.Mesh(signGeom, signMat);
       face.position.set(0, 2.35, 0.01);
       // Mirror chevron sign so arrow points into the turn from incoming traffic perspective
-      if (sp.curvature > 0) face.scale.x = -1;
+      if (sp.curvature < 0) face.scale.x = -1;
       signGroup.add(face);
       group.add(signGroup);
     }

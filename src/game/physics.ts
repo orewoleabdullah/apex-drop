@@ -1,5 +1,5 @@
-import { findNearestSampleIndex, isOnBoostPad } from './tracks';
-import type { BoostTier, CarInput, CarLivery, CarState, SurfaceType, Track } from './types';
+import { findNearestSampleIndex, isOnBoostPad, isOnSlickZone } from './tracks';
+import type { BoostTier, CarInput, CarLivery, CarState, SlickZoneDef, SurfaceType, Track } from './types';
 
 export const FIXED_DT = 1 / 60;
 export const CAR_COLLISION_RADIUS = 1.85;
@@ -75,6 +75,7 @@ export function createCarState(
     boostStrength: 0,
     boostActiveTier: 0,
     surface: 'asphalt',
+    onSlickZone: null,
     wallScraping: false,
     lastImpactSpeed: 0,
     braking: false,
@@ -131,7 +132,8 @@ export function stepCarPhysics(
   track: Track,
   raceTime: number,
   bestSectorSplits: number[],
-  dt: number = FIXED_DT
+  dt: number = FIXED_DT,
+  slickZones?: readonly SlickZoneDef[]
 ): CarStepEvents {
   const events: CarStepEvents = {
     wallHitSpeed: 0,
@@ -176,6 +178,8 @@ export function stepCarPhysics(
     surface = 'offroad';
   }
   car.surface = surface;
+  const activeSlick = isOnSlickZone(slickZones, curSample.s, car.signedOffset);
+  car.onSlickZone = activeSlick ? activeSlick.kind : null;
 
   // Boost pad ignition
   if (surface === 'boost' && car.boostTimer < 0.55) {
@@ -289,8 +293,9 @@ export function stepCarPhysics(
     forwardSpeed = -REVERSE_MAX_SPEED;
   }
 
-  // Lateral grip damping (preserve tail-out slide during drift)
-  const lateralGrip = car.drifting ? 2.1 : surface === 'offroad' ? 4.4 : 8.6;
+  // Lateral grip damping (preserve tail-out slide during drift; slick zones softly lower lateral grip only)
+  const baseLateralGrip = car.drifting ? 2.1 : surface === 'offroad' ? 4.4 : 8.6;
+  const lateralGrip = activeSlick ? baseLateralGrip * activeSlick.gripMultiplier : baseLateralGrip;
   lateralSpeed *= Math.exp(-lateralGrip * dt);
 
   // CRITICAL: Apply thrust into WORLD velocity BEFORE rotating heading so inertia builds true slip angle!

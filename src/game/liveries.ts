@@ -50,6 +50,19 @@ export const AI_RIVALS: Array<{ id: string; name: string; skill: number; livery:
       number: '22',
     },
   },
+  {
+    id: 'ai-4',
+    name: 'E. VOGEL',
+    skill: 0.96,
+    livery: {
+      id: 'solar-ochre',
+      name: 'Solar Ochre',
+      body: TOKENS.gold,
+      stripe: TOKENS.ink,
+      accent: TOKENS.vermilion,
+      number: '38',
+    },
+  },
 ];
 
 // Graceful lookup supporting migrated legacy livery IDs from localStorage
@@ -68,18 +81,11 @@ export function getLiveryById(id: string): CarLivery {
 }
 
 export function getRivalLiveries(
-  playerLiveryId: string
+  playerLiveryId: string,
+  count = 3
 ): Array<{ id: string; name: string; skill: number; livery: CarLivery }> {
   const playerBody = getLiveryById(playerLiveryId).body;
   const fallbackPool: CarLivery[] = [
-    {
-      id: 'alt-ochre',
-      name: 'Solar Ochre',
-      body: TOKENS.gold,
-      stripe: TOKENS.ink,
-      accent: TOKENS.vermilion,
-      number: '22',
-    },
     {
       id: 'alt-vermilion',
       name: 'Scuderia Vermilion',
@@ -96,14 +102,32 @@ export function getRivalLiveries(
       accent: TOKENS.ivory,
       number: '07',
     },
+    {
+      id: 'alt-mint',
+      name: 'British Racing Mint',
+      body: TOKENS.mint,
+      stripe: TOKENS.ivory,
+      accent: TOKENS.gold,
+      number: '22',
+    },
+    {
+      id: 'alt-tangerine',
+      name: 'Papaya Tangerine',
+      body: TOKENS.tangerine,
+      stripe: TOKENS.ivory,
+      accent: TOKENS.ink,
+      number: '38',
+    },
   ];
-  let fbIdx = 0;
-  return AI_RIVALS.map((rival) => {
-    if (rival.livery.body === playerBody) {
-      const replacement = fallbackPool[fbIdx % fallbackPool.length];
-      fbIdx++;
+  const wanted = Math.max(1, Math.min(AI_RIVALS.length, count));
+  const usedBodies = new Set<string>([playerBody]);
+  return AI_RIVALS.slice(0, wanted).map((rival) => {
+    if (usedBodies.has(rival.livery.body)) {
+      const replacement = fallbackPool.find((f) => !usedBodies.has(f.body)) ?? fallbackPool[0];
+      usedBodies.add(replacement.body);
       return { ...rival, livery: replacement };
     }
+    usedBodies.add(rival.livery.body);
     return rival;
   });
 }

@@ -74,6 +74,18 @@ export default function App() {
     engineRef.current = engine;
 
     const params = new URLSearchParams(window.location.search);
+    const modeParam = params.get('mode');
+    if (modeParam === 'levels' || modeParam === 'race' || modeParam === 'timetrial') {
+      engine.selectMode(modeParam);
+    }
+    const levelParam = params.get('level');
+    if (levelParam) {
+      const parsedLevel = Number(levelParam);
+      if (Number.isInteger(parsedLevel) && parsedLevel >= 1 && parsedLevel <= 9) {
+        engine.selectMode('levels');
+        engine.selectLevel(parsedLevel);
+      }
+    }
     const trackParam = params.get('track');
     if (trackParam === 'sunburst' || trackParam === 'tangerine' || trackParam === 'alpine') {
       engine.selectTrack(trackParam);
@@ -101,6 +113,7 @@ export default function App() {
   }
 
   const handleSelectMode = (mode: RaceMode) => engineRef.current?.selectMode(mode);
+  const handleSelectLevel = (levelId: number) => engineRef.current?.selectLevel(levelId);
   const handleSelectTrack = (trackId: TrackId) => engineRef.current?.selectTrack(trackId);
   const handleSelectLivery = (liveryId: string) => engineRef.current?.selectLivery(liveryId);
   const handleSetCameraMode = (mode: CameraMode) => engineRef.current?.setCameraMode(mode);
@@ -112,6 +125,11 @@ export default function App() {
     setShowSaveManager(false);
     setShowLapCard(false);
     engineRef.current?.startRace(true);
+  };
+  const handleNextLevel = () => {
+    setShowSaveManager(false);
+    setShowLapCard(false);
+    engineRef.current?.playNextLevel();
   };
   const handleRestartRace = () => {
     setShowSaveManager(false);
@@ -138,8 +156,8 @@ export default function App() {
   const handleImportBackup = (parsed: ParsedBackupResult) => {
     engineRef.current?.applyImportedBackup(parsed);
   };
-  const handleResetAllRecords = (resetWallet: boolean) => {
-    engineRef.current?.resetAllRecords(resetWallet);
+  const handleResetAllRecords = (resetWallet: boolean, resetLevels: boolean) => {
+    engineRef.current?.resetAllRecords(resetWallet, resetLevels);
   };
 
   const showWarmupSplash = !hud?.engineReady && !hud?.webglFailed;
@@ -222,6 +240,7 @@ export default function App() {
             <TitleScreen
               hud={hud}
               onSelectMode={handleSelectMode}
+              onSelectLevel={handleSelectLevel}
               onSelectTrack={handleSelectTrack}
               onSelectLivery={handleSelectLivery}
               onSetCameraMode={handleSetCameraMode}
@@ -262,6 +281,7 @@ export default function App() {
             <FinishModal
               hud={hud}
               onRaceAgain={handleRestartRace}
+              onNextLevel={handleNextLevel}
               onChangeTrack={handleTitle}
               onOpenShareCard={() => setShowLapCard(true)}
             />

@@ -1,4 +1,4 @@
-import type { CameraMode, GraphicsQuality, SavedTrackRecord, TrackId } from './types';
+import type { CameraMode, GraphicsQuality, LevelProgressState, LevelRecord, SavedTrackRecord, TrackId } from './types';
 
 const STORAGE_PREFIX = 'apex_drop_3d_v1_';
 const TRACK_IDS: readonly TrackId[] = ['sunburst', 'tangerine', 'alpine'];
@@ -145,12 +145,114 @@ export function loadAllTrackRecords(): Record<TrackId, SavedTrackRecord> {
   };
 }
 
-export function clearAllTrackRecords(options?: { resetWallet?: boolean }): Record<TrackId, SavedTrackRecord> {
+const LEVEL_PROGRESS_KEY = STORAGE_PREFIX + 'level_progress';
+const TOTAL_LEVEL_COUNT = 9;
+
+export function createDefaultLevelProgress(): LevelProgressState {
+  return {
+    unlockedLevel: 1,
+    levels: {},
+  };
+}
+
+function sanitizeLevelRecord(raw: unknown): LevelRecord | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const rawStars = obj.bestStars;
+  if (typeof rawStars !== 'number' || !Number.isInteger(rawStars) || rawStars < 0 || rawStars > 3) {
+    return null;
+  }
+  const rawMask = obj.claimedStarsMask;
+  if (typeof rawMask !== 'number' || !Number.isInteger(rawMask) || rawMask < 0 || rawMask > 7) {
+    return null;
+  }
+  let bestTimeMs: number | null = null;
+  if (obj.bestTimeMs !== null && obj.bestTimeMs !== undefined) {
+    if (typeof obj.bestTimeMs !== 'number' || !Number.isFinite(obj.bestTimeMs) || obj.bestTimeMs <= 0 || obj.bestTimeMs > 36_000_000) {
+      return null;
+    }
+    bestTimeMs = Math.round(obj.bestTimeMs);
+  }
+  let bestPosition: number | null = null;
+  if (obj.bestPosition !== null && obj.bestPosition !== undefined) {
+    if (typeof obj.bestPosition !== 'number' || !Number.isInteger(obj.bestPosition) || obj.bestPosition < 1 || obj.bestPosition > 8) {
+      return null;
+    }
+    bestPosition = obj.bestPosition;
+  }
+  return {
+    bestStars: rawStars as 0 | 1 | 2 | 3,
+    bestTimeMs,
+    bestPosition,
+    claimedStarsMask: rawMask,
+  };
+}
+
+export function sanitizeLevelProgress(raw: unknown): LevelProgressState | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const ul = obj.unlockedLevel;
+  if (typeof ul !== 'number' || !Number.isInteger(ul) || ul < 1 || ul > TOTAL_LEVEL_COUNT) {
+    return null;
+  }
+  const levelsOut: Record<number, LevelRecord> = {};
+  if (obj.levels !== undefined) {
+    if (!obj.levels || typeof obj.levels !== 'object' || Array.isArray(obj.levels)) {
+      return null;
+    }
+    const rawLevels = obj.levels as Record<string, unknown>;
+    for (const [k, val] of Object.entries(rawLevels)) {
+      const id = Number(k);
+      if (!Number.isInteger(id) || id < 1 || id > TOTAL_LEVEL_COUNT) {
+        return null;
+      }
+      const cleanRec = sanitizeLevelRecord(val);
+      if (!cleanRec) return null;
+      levelsOut[id] = cleanRec;
+    }
+  }
+  return {
+    unlockedLevel: ul,
+    levels: levelsOut,
+  };
+}
+
+export function loadLevelProgress(): LevelProgressState {
+  const raw = storageGet(LEVEL_PROGRESS_KEY);
+  if (!raw) return createDefaultLevelProgress();
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return sanitizeLevelProgress(parsed) ?? createDefaultLevelProgress();
+  } catch {
+    return createDefaultLevelProgress();
+  }
+}
+
+export function saveLevelProgress(state: LevelProgressState): void {
+  const clean = sanitizeLevelProgress(state) ?? createDefaultLevelProgress();
+  storageSet(LEVEL_PROGRESS_KEY, JSON.stringify(clean));
+}
+
+export function getTotalEarnedStars(state: LevelProgressState): number {
+  let sum = 0;
+  for (let id = 1; id <= TOTAL_LEVEL_COUNT; id++) {
+    sum += state.levels[id]?.bestStars ?? 0;
+  }
+  return sum;
+}
+
+export function clearAllTrackRecords(options?: {
+  resetWallet?: boolean;
+  resetLevels?: boolean;
+}): Record<TrackId, SavedTrackRecord> {
   for (const id of TRACK_IDS) {
     storageRemove(STORAGE_PREFIX + id);
   }
   if (options?.resetWallet) {
     storageRemove(STORAGE_PREFIX + 'wallet_coins');
+  }
+  if (options?.resetLevels) {
+    storageRemove(LEVEL_PROGRESS_KEY);
   }
   return {
     sunburst: cloneEmptyRecord(),
@@ -264,6 +366,7 @@ export interface SaveBackupPayload {
   version: 1;
   exportedAt: string;
   walletCoins: number;
+  levelProgress?: LevelProgressState;
   records: Record<TrackId, Omit<SavedTrackRecord, 'ghostFrames'>>;
   ghosts: Record<TrackId, SavedTrackRecord['ghostFrames']>;
   settings: {
@@ -277,12 +380,14 @@ export interface SaveBackupPayload {
 export function createSaveBackup(
   records: Record<TrackId, SavedTrackRecord>,
   settings: SaveBackupPayload['settings'],
-  walletCoins: number = getWalletCoins()
+  walletCoins: number = getWalletCoins(),
+  levelProgress: LevelProgressState = loadLevelProgress()
 ): SaveBackupPayload {
   return {
     version: 1,
     exportedAt: new Date().toISOString(),
     walletCoins: sanitizeWalletCoins(walletCoins),
+    levelProgress: sanitizeLevelProgress(levelProgress) ?? createDefaultLevelProgress(),
     records: {
       sunburst: {
         bestRaceTime: records.sunburst.bestRaceTime,
@@ -317,6 +422,8 @@ export interface ParsedBackupResult {
   records: Record<TrackId, SavedTrackRecord>;
   walletCoins: number;
   hasWalletField: boolean;
+  levelProgress: LevelProgressState | null;
+  hasLevelProgressField: boolean;
   settings: Partial<SaveBackupPayload['settings']>;
   importedTrackCount: number;
   importedGhostCount: number;
@@ -359,6 +466,17 @@ export function validateAndParseBackup(rawJson: string): ParsedBackupResult | Pa
     }
     walletCoins = sanitizeWalletCoins(obj.walletCoins);
     hasWalletField = true;
+  }
+
+  let levelProgress: LevelProgressState | null = null;
+  let hasLevelProgressField = false;
+  if (obj.levelProgress !== undefined) {
+    const cleanProgress = sanitizeLevelProgress(obj.levelProgress);
+    if (!cleanProgress) {
+      return { ok: false, error: 'Invalid "levelProgress" structure in backup.' };
+    }
+    levelProgress = cleanProgress;
+    hasLevelProgressField = true;
   }
 
   const rawRecords = obj.records as Record<string, unknown>;
@@ -419,6 +537,8 @@ export function validateAndParseBackup(rawJson: string): ParsedBackupResult | Pa
     records: outRecords,
     walletCoins,
     hasWalletField,
+    levelProgress,
+    hasLevelProgressField,
     settings,
     importedTrackCount,
     importedGhostCount,

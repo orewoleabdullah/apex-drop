@@ -14,6 +14,7 @@ export class ProceduralAudio {
   private unlocked = false;
   private lastKerbTick = 0;
   private lastWallTick = 0;
+  private lastSlickTick = 0;
 
   isMuted(): boolean {
     return this.muted;
@@ -455,6 +456,115 @@ export class ProceduralAudio {
         osc.start(start);
         osc.stop(start + 0.19);
       }
+    } catch {
+      // Ignore
+    }
+  }
+
+  playConeKnock(): void {
+    try {
+      if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted || this.ctx.state === 'suspended') return;
+      const t = this.ctx.currentTime;
+      // Hollow plastic knock body
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(340, t);
+      osc.frequency.exponentialRampToValueAtTime(145, t + 0.085);
+      gain.gain.setValueAtTime(0.16, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.095);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.1);
+
+      // Brief plastic clatter bounce
+      const osc2 = this.ctx.createOscillator();
+      const gain2 = this.ctx.createGain();
+      osc2.type = 'sine';
+      osc2.frequency.setValueAtTime(420, t + 0.075);
+      osc2.frequency.exponentialRampToValueAtTime(210, t + 0.13);
+      gain2.gain.setValueAtTime(0.075, t + 0.075);
+      gain2.gain.exponentialRampToValueAtTime(0.001, t + 0.135);
+      osc2.connect(gain2);
+      gain2.connect(this.masterGain);
+      osc2.start(t + 0.075);
+      osc2.stop(t + 0.14);
+    } catch {
+      // Ignore
+    }
+  }
+
+  playSlickHiss(kind: 'wet' | 'dust', intensity = 0.6): void {
+    try {
+      if (!this.ctx || !this.masterGain || !this.noiseBuffer || this.muted || this.ctx.state === 'suspended') return;
+      const t = this.ctx.currentTime;
+      if (t - this.lastSlickTick < 0.08) return;
+      this.lastSlickTick = t;
+
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = kind === 'wet' ? 2450 : 920;
+      filter.Q.value = kind === 'wet' ? 0.9 : 1.4;
+      const gain = this.ctx.createGain();
+      const vol = Math.min(0.11, 0.055 * Math.max(0.2, Math.min(1, intensity)));
+      gain.gain.setValueAtTime(vol, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.masterGain);
+      src.start(t);
+      src.stop(t + 0.09);
+    } catch {
+      // Ignore
+    }
+  }
+
+  playStarSealChimes(stars: number): void {
+    try {
+      if (!this.ctx || !this.masterGain || this.muted || this.ctx.state === 'suspended' || stars <= 0) return;
+      const t = this.ctx.currentTime + 0.22;
+      const notes = [659.25, 880.0, 1174.66];
+      const count = Math.min(3, Math.max(1, stars));
+      for (let i = 0; i < count; i++) {
+        const start = t + i * 0.14;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(notes[i], start);
+        gain.gain.setValueAtTime(0.14, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.34);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(start);
+        osc.stop(start + 0.36);
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  playLevelUnlockFanfare(): void {
+    try {
+      if (!this.ctx || !this.masterGain || this.muted || this.ctx.state === 'suspended') return;
+      const t = this.ctx.currentTime + 0.56;
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((freq, idx) => {
+        if (!this.ctx || !this.masterGain) return;
+        const start = t + idx * 0.075;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.12, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.42);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(start);
+        osc.stop(start + 0.45);
+      });
     } catch {
       // Ignore
     }

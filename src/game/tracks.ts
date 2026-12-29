@@ -690,6 +690,87 @@ export function getTrack(id: TrackId): Track {
   return TRACK_MAP[id] ?? TRACKS[0];
 }
 
+const reversedCache = new Map<TrackId, Track>();
+
+/**
+ * Returns a forward or reversed Track variant with optional lap override.
+ * Reversed variants keep the exact physical start/finish line at index 0,
+ * negate tangents/curvature, flip right-normals/kerbs/gravel/boost offsets,
+ * and regenerate the SVG minimap path starting at reversed s = 0.
+ */
+export function getTrackVariant(
+  id: TrackId,
+  reversed: boolean,
+  lapsOverride?: number
+): Track {
+  const base = getTrack(id);
+  let variant: Track = base;
+
+  if (reversed) {
+    const cached = reversedCache.get(id);
+    if (cached) {
+      variant = cached;
+    } else {
+      const orig = base.samples;
+      const n = orig.length;
+      const samples: SplineSample[] = new Array(n);
+      for (let k = 0; k < n; k++) {
+        const src = orig[(n - k) % n];
+        const tx = -src.tx;
+        const tz = -src.tz;
+        const rx = -tz;
+        const rz = tx;
+        samples[k] = {
+          x: src.x,
+          z: src.z,
+          tx,
+          tz,
+          rx,
+          rz,
+          s: k * base.sampleSpacing,
+          curvature: -src.curvature,
+          roadHalfWidth: src.roadHalfWidth,
+          barrierHalfWidth: src.barrierHalfWidth,
+          kerbSide:
+            src.kerbSide === 2 ? 2 : src.kerbSide === 0 ? 0 : ((-src.kerbSide) as -1 | 1),
+          gravelSide:
+            src.gravelSide === 0 ? 0 : ((-src.gravelSide) as -1 | 1),
+        };
+      }
+
+      const boostPads: BoostPad[] = base.boostPads
+        .map((pad) => ({
+          sStart: base.totalLength - pad.sEnd,
+          sEnd: base.totalLength - pad.sStart,
+          offset: -pad.offset,
+          width: pad.width,
+        }))
+        .sort((a, b) => a.sStart - b.sStart);
+
+      const svgParts: string[] = [];
+      for (let i = 0; i < n; i += 2) {
+        const mp = toMinimapPoint(samples[i].x, samples[i].z);
+        svgParts.push(`${i === 0 ? 'M' : 'L'}${mp.x.toFixed(1)},${mp.y.toFixed(1)}`);
+      }
+      svgParts.push('Z');
+
+      variant = {
+        ...base,
+        isReversed: true,
+        samples,
+        boostPads,
+        svgPath: svgParts.join(' '),
+      };
+      reversedCache.set(id, variant);
+    }
+  }
+
+  if (lapsOverride !== undefined && lapsOverride > 0 && lapsOverride !== variant.laps) {
+    return { ...variant, laps: lapsOverride };
+  }
+  return variant;
+}
+
 export function findNearestSampleIndex(
   track: Track,
   x: number,
@@ -744,3 +825,20 @@ export function isOnBoostPad(track: Track, sPos: number, signedOffset: number): 
   }
   return false;
 }
+
+export function isOnSlickZone(
+  zones: readonly import('./types').SlickZoneDef[] | undefined,
+  sPos: number,
+  signedOffset: number
+): import('./types').SlickZoneDef | null {
+  if (!zones || zones.length === 0) return null;
+  for (const zone of zones) {
+    if (sPos >= zone.sStart && sPos <= zone.sEnd) {
+      if (Math.abs(signedOffset - zone.lateralOffset) <= zone.halfWidth) {
+        return zone;
+      }
+    }
+  }
+  return null;
+}
+

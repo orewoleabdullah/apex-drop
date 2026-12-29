@@ -20,6 +20,18 @@ import {
   stepCoins,
   type CoinRunState,
 } from './coins';
+import {
+  LIGHTING_MOODS,
+  evaluateLevelResult,
+  generateLevelCones,
+  generateLevelSlickZones,
+  getDefaultSelectedLevelId,
+  getLevelConfig,
+  getLevelObjectiveLabel,
+  getNextLevelId,
+  stepCones,
+  type LevelConfig,
+} from './levels';
 import { getLiveryById, getRivalLiveries } from './liveries';
 import { createCarState, FIXED_DT, MAX_SPEED, resolveCarCollisions, stepCarPhysics } from './physics';
 import {
@@ -30,10 +42,12 @@ import {
   loadAllTrackRecords,
   loadCameraMode,
   loadGraphicsQuality,
+  loadLevelProgress,
   loadMuted,
   loadSelectedLiveryId,
   saveCameraMode,
   saveGraphicsQuality,
+  saveLevelProgress,
   saveMuted,
   saveSelectedLiveryId,
   saveTrackRecord,
@@ -42,7 +56,7 @@ import {
 } from './storage';
 import { createTrackTextures, type TrackTextureSet } from './textures';
 import { buildTrackScene, type BuiltTrack } from './trackBuilder';
-import { getTrack } from './tracks';
+import { getTrackVariant } from './tracks';
 import { TOKENS } from '../theme/tokens';
 import type {
   BoostTier,
@@ -50,15 +64,20 @@ import type {
   CarInput,
   CarState,
   CoinPopupNotice,
+  ConeState,
   GamePhase,
   GhostFrame,
   GraphicsQuality,
   HudSnapshot,
+  LevelProgressState,
+  LevelStarCriterion,
+  LightingMoodId,
   MinimapCar,
   Particle,
   PopupNotice,
   RaceMode,
   SavedTrackRecord,
+  SlickZoneDef,
   StandingRow,
   Track,
   TrackId,
@@ -170,12 +189,33 @@ export class ApexDropEngine {
   private coinPopupTimer = 0;
   private coinPopupSeq = 1;
 
+  // Instanced knockable apex cone gate meshes (vermilion cone + ivory collar + dark base)
+  private activeSlickZones: SlickZoneDef[] = [];
+  private cones: ConeState[] = [];
+  private coneBodyMesh: THREE.InstancedMesh | null = null;
+  private coneCollarMesh: THREE.InstancedMesh | null = null;
+  private coneBaseMesh: THREE.InstancedMesh | null = null;
+  private activeMood: LightingMoodId = 'morning';
+
   // Game state
   private phase: GamePhase = 'title';
   private mode: RaceMode = 'race';
   private cameraMode: CameraMode;
   private selectedLiveryId: string;
   private trackRecords: Record<TrackId, SavedTrackRecord>;
+
+  // Championship Ladder (LEVELS mode)
+  private levelProgress: LevelProgressState;
+  private selectedLevelId = 1;
+  private activeLevelId: number | null = null;
+  private activeLevelConfig: LevelConfig | null = null;
+  private coinMultiplier = 1;
+  private levelRewardsAwarded = false;
+  private levelPassed = false;
+  private levelStarsEarned: 0 | 1 | 2 | 3 = 0;
+  private levelStarCriteria: LevelStarCriterion[] = [];
+  private levelUnlockedNext = false;
+  private levelStarBounty = 0;
 
   private cars: CarState[] = [];
   private carRigs = new Map<string, CarMeshRig>();
@@ -243,8 +283,10 @@ export class ApexDropEngine {
     this.selectedLiveryId = loadSelectedLiveryId();
     this.graphicsQuality = loadGraphicsQuality();
     this.trackRecords = loadAllTrackRecords();
+    this.levelProgress = loadLevelProgress();
+    this.selectedLevelId = getDefaultSelectedLevelId(this.levelProgress);
     this.walletCoins = getWalletCoins();
-    this.track = getTrack(this.trackId);
+    this.track = getTrackVariant(this.trackId, false);
     this.coinRun = createCoinRunState(this.track);
     this.fullscreenSupported = this.detectFullscreenSupport();
 
@@ -482,7 +524,18 @@ export class ApexDropEngine {
       const savedPhase = this.phase;
       const savedCars = this.cars;
       const savedSkidCount = this.skidCount;
-      this.loadTrack(this.trackId, true);
+      const savedCones = this.cones;
+      const savedSlickZones = this.activeSlickZones;
+      this.loadTrack(this.trackId, true, {
+        reversed: Boolean(this.track.isReversed),
+        lapsOverride: this.track.laps,
+        gridCount: this.activeLevelConfig?.carCount ?? 4,
+        slickZones: savedSlickZones,
+        mood: this.activeMood,
+        preserveCones: true,
+      });
+      this.cones = savedCones;
+      this.rebuildConeMeshes();
       this.cars = savedCars;
       this.rebuildCarMeshes();
       if (this.skidMesh) {
@@ -494,6 +547,7 @@ export class ApexDropEngine {
       if (this.smokeMesh) this.smokeMesh.instanceMatrix.needsUpdate = true;
       if (this.sparkMesh) this.sparkMesh.instanceMatrix.needsUpdate = true;
       this.updateCoinMeshes();
+      this.updateConeMeshes();
       this.applyGraphicsQualityToScene();
       this.phase = savedPhase === 'racing' || savedPhase === 'countdown' ? 'paused' : savedPhase;
       this.contextLost = false;
@@ -969,15 +1023,138 @@ export class ApexDropEngine {
     }
   }
 
-  private loadTrack(id: TrackId, preserveCoins = false): void {
+  private disposeConeMeshes(): void {
+    const meshes = [this.coneBodyMesh, this.coneCollarMesh, this.coneBaseMesh];
+    for (const m of meshes) {
+      if (!m) continue;
+      this.scene.remove(m);
+      m.geometry.dispose();
+      if (Array.isArray(m.material)) {
+        for (const mat of m.material) mat.dispose();
+      } else {
+        m.material.dispose();
+      }
+    }
+    this.coneBodyMesh = null;
+    this.coneCollarMesh = null;
+    this.coneBaseMesh = null;
+  }
+
+  private rebuildConeMeshes(): void {
+    this.disposeConeMeshes();
+    const count = this.cones.length;
+    if (count === 0) return;
+
+    const bodyGeom = new THREE.ConeGeometry(0.42, 1.15, 10);
+    bodyGeom.translate(0, 0.66, 0);
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: TOKENS.hex.vermilion,
+      roughness: 0.42,
+      metalness: 0.08,
+    });
+    this.coneBodyMesh = new THREE.InstancedMesh(bodyGeom, bodyMat, count);
+    this.coneBodyMesh.frustumCulled = false;
+    this.coneBodyMesh.castShadow = true;
+    this.scene.add(this.coneBodyMesh);
+
+    const collarGeom = new THREE.CylinderGeometry(0.21, 0.28, 0.22, 10);
+    collarGeom.translate(0, 0.72, 0);
+    const collarMat = new THREE.MeshStandardMaterial({
+      color: TOKENS.hex.ivory,
+      roughness: 0.35,
+      metalness: 0.05,
+    });
+    this.coneCollarMesh = new THREE.InstancedMesh(collarGeom, collarMat, count);
+    this.coneCollarMesh.frustumCulled = false;
+    this.scene.add(this.coneCollarMesh);
+
+    const baseGeom = new THREE.BoxGeometry(0.95, 0.14, 0.95);
+    baseGeom.translate(0, 0.07, 0);
+    const baseMat = new THREE.MeshStandardMaterial({
+      color: TOKENS.hex.ink,
+      roughness: 0.85,
+      metalness: 0.1,
+    });
+    this.coneBaseMesh = new THREE.InstancedMesh(baseGeom, baseMat, count);
+    this.coneBaseMesh.frustumCulled = false;
+    this.scene.add(this.coneBaseMesh);
+
+    this.updateConeMeshes();
+  }
+
+  private updateConeMeshes(): void {
+    const count = this.cones.length;
+    if (count === 0 || !this.coneBodyMesh || !this.coneCollarMesh || !this.coneBaseMesh) return;
+    for (let i = 0; i < count; i++) {
+      const c = this.cones[i];
+      this.dummyObj.position.set(c.x, c.y, c.z);
+      this.dummyObj.rotation.set(c.rotX, c.rotY, c.rotZ);
+      this.dummyObj.scale.setScalar(Math.max(0.01, c.fade));
+      this.dummyObj.updateMatrix();
+      this.coneBodyMesh.setMatrixAt(i, this.dummyObj.matrix);
+      this.coneCollarMesh.setMatrixAt(i, this.dummyObj.matrix);
+      this.coneBaseMesh.setMatrixAt(i, this.dummyObj.matrix);
+    }
+    this.coneBodyMesh.instanceMatrix.needsUpdate = true;
+    this.coneCollarMesh.instanceMatrix.needsUpdate = true;
+    this.coneBaseMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  private applyLightingMood(moodId: LightingMoodId): void {
+    this.activeMood = moodId;
+    const mood = LIGHTING_MOODS[moodId];
+    const useMoodSky = this.mode === 'levels';
+    const skyTop = useMoodSky ? mood.skyTop : this.track.palette.sky;
+    const skyHorizon = useMoodSky ? mood.skyHorizon : this.track.palette.horizon;
+    const fogColor = useMoodSky ? mood.fogColor : this.track.palette.fog;
+
+    this.scene.background = new THREE.Color(skyHorizon);
+    this.scene.fog = new THREE.Fog(fogColor, useMoodSky ? mood.fogNear : 155, useMoodSky ? mood.fogFar : 500);
+    this.hemiLight.color.set(useMoodSky ? mood.hemiSky : TOKENS.hemiSky);
+    this.hemiLight.groundColor.set(useMoodSky ? mood.hemiGround : TOKENS.hemiGround);
+    this.hemiLight.intensity = useMoodSky ? mood.hemiIntensity : 0.96;
+    this.sunLight.color.set(useMoodSky ? mood.sunColor : TOKENS.sunLight);
+    this.sunLight.intensity = useMoodSky ? mood.sunIntensity : 1.92;
+
+    if (this.skyMesh && this.skyMesh.material instanceof THREE.ShaderMaterial) {
+      const uniforms = this.skyMesh.material.uniforms;
+      uniforms.uTopColor.value.set(skyTop);
+      uniforms.uHorizonColor.value.set(skyHorizon);
+      if (useMoodSky) {
+        const [sx, sy, sz] = mood.sunPosition;
+        uniforms.uSunDir.value.set(sx, sy, sz).normalize();
+      } else {
+        uniforms.uSunDir.value.set(0.54, 0.48, 0.69).normalize();
+      }
+    }
+  }
+
+  private loadTrack(
+    id: TrackId,
+    preserveCoins = false,
+    opts?: {
+      reversed?: boolean;
+      lapsOverride?: number;
+      gridCount?: number;
+      slickZones?: SlickZoneDef[];
+      mood?: LightingMoodId;
+      preserveCones?: boolean;
+    }
+  ): void {
     this.trackId = id;
-    this.track = getTrack(id);
+    const reversed = opts?.reversed ?? false;
+    this.track = getTrackVariant(id, reversed, opts?.lapsOverride);
+    this.activeSlickZones = opts?.slickZones ?? [];
     if (!preserveCoins) {
       this.coinRun = createCoinRunState(this.track);
+    }
+    if (!opts?.preserveCones) {
+      this.cones = [];
     }
 
     // Dispose old track assets cleanly
     this.disposeCoinMeshes();
+    this.disposeConeMeshes();
     if (this.builtTrack) {
       this.scene.remove(this.builtTrack.group);
       this.builtTrack.dispose();
@@ -995,9 +1172,15 @@ export class ApexDropEngine {
     }
 
     this.textures = createTrackTextures(this.track.palette, this.maxAnisotropy, id);
-    this.builtTrack = buildTrackScene(this.track, this.textures);
+    this.builtTrack = buildTrackScene(this.track, this.textures, {
+      gridCount: opts?.gridCount ?? 4,
+      slickZones: this.activeSlickZones,
+    });
     this.scene.add(this.builtTrack.group);
     this.rebuildCoinMeshes();
+    if (this.cones.length > 0) {
+      this.rebuildConeMeshes();
+    }
 
     // Custom GLSL gradient sky dome with soft morning sun disc halo
     const sunDir = new THREE.Vector3(0.54, 0.48, 0.69).normalize();
@@ -1072,11 +1255,7 @@ export class ApexDropEngine {
     this.cloudGroup = cloudGroup;
     this.scene.add(cloudGroup);
 
-    this.scene.background = new THREE.Color(this.track.palette.horizon);
-    this.scene.fog = new THREE.Fog(this.track.palette.fog, 155, 500);
-    this.hemiLight.color.set(TOKENS.hemiSky);
-    this.hemiLight.groundColor.set(TOKENS.hemiGround);
-
+    this.applyLightingMood(opts?.mood ?? 'morning');
     this.clearSkids();
     this.clearParticles();
     this.updateGantryLights();
@@ -1226,8 +1405,42 @@ export class ApexDropEngine {
   // --- Public API for React UI ---
 
   public selectTrack(id: TrackId): void {
-    if (this.trackId === id && this.phase === 'title') return;
-    this.loadTrack(id);
+    if (this.mode === 'levels') {
+      this.mode = 'race';
+      this.activeLevelConfig = null;
+      this.activeLevelId = null;
+      this.coinMultiplier = 1;
+    }
+    if (this.trackId === id && !this.track.isReversed && this.phase === 'title') {
+      this.emitHud(true);
+      return;
+    }
+    this.loadTrack(id, false, { reversed: false, gridCount: 4, slickZones: [], mood: 'morning' });
+    if (this.phase === 'title') {
+      this.setupDemoCars();
+    }
+    this.emitHud(true);
+  }
+
+  public selectLevel(levelId: number): void {
+    const cfg = getLevelConfig(levelId);
+    if (cfg.id > this.levelProgress.unlockedLevel) return;
+    this.selectedLevelId = cfg.id;
+    this.mode = 'levels';
+    this.activeLevelConfig = cfg;
+    this.activeLevelId = cfg.id;
+    this.coinMultiplier = cfg.coinMultiplier;
+    const previewTrack = getTrackVariant(cfg.trackId, cfg.reversed, cfg.laps);
+    const slickZones = generateLevelSlickZones(cfg, previewTrack);
+    this.cones = generateLevelCones(cfg, previewTrack);
+    this.loadTrack(cfg.trackId, false, {
+      reversed: cfg.reversed,
+      lapsOverride: cfg.laps,
+      gridCount: cfg.carCount,
+      slickZones,
+      mood: cfg.mood,
+      preserveCones: true,
+    });
     if (this.phase === 'title') {
       this.setupDemoCars();
     }
@@ -1236,7 +1449,30 @@ export class ApexDropEngine {
 
   public selectMode(mode: RaceMode): void {
     this.mode = mode;
+    if (mode === 'levels') {
+      this.selectLevel(this.selectedLevelId);
+      return;
+    }
+    this.activeLevelConfig = null;
+    this.activeLevelId = null;
+    this.coinMultiplier = 1;
+    this.cones = [];
+    this.activeSlickZones = [];
+    if (this.track.isReversed || this.builtTrack) {
+      this.loadTrack(this.trackId, false, { reversed: false, gridCount: 4, slickZones: [], mood: 'morning' });
+      if (this.phase === 'title') {
+        this.setupDemoCars();
+      }
+    }
     this.emitHud(true);
+  }
+
+  public playNextLevel(): void {
+    const currentId = this.activeLevelId ?? this.selectedLevelId;
+    const nextId = getNextLevelId(currentId);
+    if (!nextId || nextId > this.levelProgress.unlockedLevel) return;
+    this.selectLevel(nextId);
+    this.startRace(true);
   }
 
   public selectLivery(liveryId: string): void {
@@ -1319,14 +1555,19 @@ export class ApexDropEngine {
         muted: this.audio.isMuted(),
         graphicsQuality: this.graphicsQuality,
       },
-      this.walletCoins
+      this.walletCoins,
+      this.levelProgress
     );
   }
 
-  public resetAllRecords(resetWallet = false): void {
-    this.trackRecords = clearAllTrackRecords({ resetWallet });
+  public resetAllRecords(resetWallet = false, resetLevels = false): void {
+    this.trackRecords = clearAllTrackRecords({ resetWallet, resetLevels });
     if (resetWallet) {
       this.walletCoins = 0;
+    }
+    if (resetLevels) {
+      this.levelProgress = loadLevelProgress();
+      this.selectedLevelId = 1;
     }
     this.emitHud(true);
   }
@@ -1335,6 +1576,11 @@ export class ApexDropEngine {
     this.trackRecords = parsed.records;
     if (parsed.hasWalletField) {
       this.walletCoins = setWalletCoins(parsed.walletCoins);
+    }
+    if (parsed.hasLevelProgressField && parsed.levelProgress) {
+      this.levelProgress = parsed.levelProgress;
+      saveLevelProgress(this.levelProgress);
+      this.selectedLevelId = getDefaultSelectedLevelId(this.levelProgress);
     }
     if (parsed.settings.cameraMode) {
       this.cameraMode = parsed.settings.cameraMode;
@@ -1403,8 +1649,43 @@ export class ApexDropEngine {
     this.popupTimer = 0;
     this.coinPopup = null;
     this.coinPopupTimer = 0;
-    this.coinRun = createCoinRunState(this.track);
-    this.updateCoinMeshes();
+    this.levelRewardsAwarded = false;
+    this.levelPassed = false;
+    this.levelStarsEarned = 0;
+    this.levelStarCriteria = [];
+    this.levelUnlockedNext = false;
+    this.levelStarBounty = 0;
+
+    if (this.mode === 'levels') {
+      const cfg = getLevelConfig(this.selectedLevelId);
+      this.activeLevelConfig = cfg;
+      this.activeLevelId = cfg.id;
+      this.coinMultiplier = cfg.coinMultiplier;
+      const lvlTrack = getTrackVariant(cfg.trackId, cfg.reversed, cfg.laps);
+      const slickZones = generateLevelSlickZones(cfg, lvlTrack);
+      this.cones = generateLevelCones(cfg, lvlTrack);
+      this.loadTrack(cfg.trackId, false, {
+        reversed: cfg.reversed,
+        lapsOverride: cfg.laps,
+        gridCount: cfg.carCount,
+        slickZones,
+        mood: cfg.mood,
+        preserveCones: true,
+      });
+    } else {
+      this.activeLevelConfig = null;
+      this.activeLevelId = null;
+      this.coinMultiplier = 1;
+      this.cones = [];
+      this.activeSlickZones = [];
+      if (this.track.isReversed || this.activeMood !== 'morning') {
+        this.loadTrack(this.trackId, false, { reversed: false, gridCount: 4, slickZones: [], mood: 'morning' });
+      } else {
+        this.coinRun = createCoinRunState(this.track);
+        this.updateCoinMeshes();
+      }
+    }
+
     this.currentLapGhost = [];
     this.bestLapGhostRun = [];
     this.bestRunSplits = [];
@@ -1417,8 +1698,22 @@ export class ApexDropEngine {
       this.cars = [
         createCarState(this.track, { id: 'player', name: 'YOU', isPlayer: true, livery: playerLivery, gridSlot: 0 }),
       ];
+    } else if (this.mode === 'levels' && this.activeLevelConfig) {
+      const cfg = this.activeLevelConfig;
+      const playerSlot = Math.max(0, Math.min(cfg.carCount - 1, cfg.playerGridSlot));
+      const rivals = getRivalLiveries(this.selectedLiveryId, cfg.carCount - 1);
+      const slots: number[] = [];
+      for (let s = 0; s < cfg.carCount; s++) {
+        if (s !== playerSlot) slots.push(s);
+      }
+      this.cars = [
+        createCarState(this.track, { id: 'player', name: 'YOU', isPlayer: true, livery: playerLivery, gridSlot: playerSlot }),
+        ...rivals.map((r, i) =>
+          createCarState(this.track, { id: r.id, name: r.name, isPlayer: false, livery: r.livery, gridSlot: slots[i] ?? i, aiSkill: r.skill })
+        ),
+      ];
     } else {
-      const rivals = getRivalLiveries(this.selectedLiveryId);
+      const rivals = getRivalLiveries(this.selectedLiveryId, 3);
       this.cars = [
         createCarState(this.track, { id: 'player', name: 'YOU', isPlayer: true, livery: playerLivery, gridSlot: 0 }),
         ...rivals.map((r, i) =>
@@ -1428,6 +1723,7 @@ export class ApexDropEngine {
     }
 
     this.rebuildCarMeshes();
+    this.updateConeMeshes();
     const player = this.cars[0];
     this.snapCameraToCar(player);
     this.phase = 'countdown';
@@ -1687,17 +1983,19 @@ export class ApexDropEngine {
       }
     }
 
-    const bestSplits = this.trackRecords[this.trackId]?.bestSectorSplits ?? [];
+    const bestSplits =
+      this.mode === 'levels' ? [] : this.trackRecords[this.trackId]?.bestSectorSplits ?? [];
+    const aiProfile = this.mode === 'levels' && !isDemo ? this.activeLevelConfig?.aiProfile : undefined;
 
     for (const car of this.cars) {
       let input: CarInput;
       if (isDemo || !car.isPlayer || car.finished) {
-        input = computeAiInput(car, this.cars, this.track, isDemo ? null : playerCar, dt, isDemo);
+        input = computeAiInput(car, this.cars, this.track, isDemo ? null : playerCar, dt, isDemo, aiProfile);
       } else {
         input = this.readPlayerInput();
       }
 
-      const ev = stepCarPhysics(car, input, this.track, this.raceTime, bestSplits, dt);
+      const ev = stepCarPhysics(car, input, this.track, this.raceTime, bestSplits, dt, this.activeSlickZones);
 
       // Emit skid marks & tire smoke/sparks
       this.emitCarEffects(car);
@@ -1769,6 +2067,17 @@ export class ApexDropEngine {
       }
     }
 
+    // Knockable apex cone gate physics (minor speed scrub only, never dead-stop walls)
+    if (this.cones.length > 0) {
+      const coneRes = stepCones(this.cones, this.cars, this.track, dt);
+      for (const hit of coneRes.hits) {
+        if (hit.isPlayer && this.phase === 'racing') {
+          this.camShake = Math.min(0.32, this.camShake + 0.09);
+          this.audio.playConeKnock();
+        }
+      }
+    }
+
     // Ghost recording (every 3 ticks) & Time Trial replay interpolation
     if (this.phase === 'racing' && playerCar && !playerCar.finished && this.tickCounter % 3 === 0) {
       this.currentLapGhost.push({
@@ -1805,12 +2114,14 @@ export class ApexDropEngine {
     }
 
     // Fixed-timestep planar coin pickup (player only; never active in title demo or countdown)
+    const activeMult = this.mode === 'levels' ? this.coinMultiplier : 1;
     const coinEvents = stepCoins(
       this.coinRun,
       playerCar,
       this.phase === 'racing',
       this.elapsedTime,
-      dt
+      dt,
+      activeMult
     );
     if (coinEvents.length > 0) {
       let burstAdded = 0;
@@ -1882,6 +2193,15 @@ export class ApexDropEngine {
       }
     }
 
+    if (car.onSlickZone && car.speed > 10 && this.tickCounter % 2 === 0) {
+      const sprayCol = car.onSlickZone === 'wet' ? 0xbfe7ff : 0xdcc090;
+      this.spawnSmoke(rlX, 0.24, rlZ, (Math.random() - 0.5) * 3.0, 1.5 + Math.random() * 1.4, (Math.random() - 0.5) * 3.0, sprayCol, 0.56, 0.42);
+      this.spawnSmoke(rrX, 0.24, rrZ, (Math.random() - 0.5) * 3.0, 1.5 + Math.random() * 1.4, (Math.random() - 0.5) * 3.0, sprayCol, 0.56, 0.42);
+      if (car.isPlayer && this.phase === 'racing' && Math.abs(car.lateralSpeed) > 3.2) {
+        this.audio.playSlickHiss(car.onSlickZone, Math.min(1, Math.abs(car.lateralSpeed) / 18));
+      }
+    }
+
     if (car.wallScraping && this.tickCounter % 2 === 0) {
       this.spawnSpark(
         car.x, 0.55, car.z,
@@ -1942,7 +2262,65 @@ export class ApexDropEngine {
       );
     }
 
-    // Persist best times & ghost replay
+    const standings = this.computeStandings();
+    const playerPos = standings.find((r) => r.isPlayer)?.position ?? 1;
+
+    if (this.mode === 'levels' && this.activeLevelConfig) {
+      // LEVELS mode isolation: NEVER overwrite forward Time Trial PBs or ghost replays
+      const cfg = this.activeLevelConfig;
+      const purse = awardFinishPurse(this.coinRun, 'levels', playerPos, false, cfg.coinMultiplier);
+      if (purse && purse.totalPurse > 0) {
+        this.walletCoins = addCoins(purse.totalPurse);
+      }
+
+      const totalRunCoins = this.coinRun.trackCoins + this.coinRun.driftBonusCoins + this.coinRun.finishPurse;
+      if (!this.levelRewardsAwarded) {
+        this.levelRewardsAwarded = true;
+        const evalRes = evaluateLevelResult(
+          cfg,
+          {
+            position: playerPos,
+            finishTimeSec: player.finishTime ?? this.raceTime,
+            runCoins: totalRunCoins,
+          },
+          this.levelProgress.levels[cfg.id]
+        );
+        this.levelPassed = evalRes.passed;
+        this.levelStarsEarned = evalRes.starsEarned;
+        this.levelStarCriteria = evalRes.criteria;
+        this.levelUnlockedNext = evalRes.unlockedNext;
+        this.levelStarBounty = evalRes.bountyCoins;
+
+        const nextUnlocked = evalRes.passed
+          ? Math.max(this.levelProgress.unlockedLevel, Math.min(9, cfg.id + 1))
+          : this.levelProgress.unlockedLevel;
+        this.levelProgress = {
+          unlockedLevel: nextUnlocked,
+          levels: {
+            ...this.levelProgress.levels,
+            [cfg.id]: evalRes.updatedRecord,
+          },
+        };
+        saveLevelProgress(this.levelProgress);
+
+        if (evalRes.bountyCoins > 0) {
+          this.walletCoins = addCoins(evalRes.bountyCoins);
+        }
+        if (evalRes.starsEarned > 0) {
+          this.audio.playStarSealChimes(evalRes.starsEarned);
+        }
+        if (evalRes.unlockedNext) {
+          this.audio.playLevelUnlockFanfare();
+        }
+      }
+      if (purse && purse.totalPurse > 0) {
+        this.audio.playFinishPurse(purse.totalPurse);
+      }
+      this.emitHud(true);
+      return;
+    }
+
+    // Persist best times & ghost replay for free-play Quick Race / Time Trial only
     const existing = this.trackRecords[this.trackId];
     // Snapshot prior baselines BEFORE overwriting so poster cards show true PB deltas
     this.previousBestRaceTime = existing.bestRaceTime;
@@ -1977,8 +2355,6 @@ export class ApexDropEngine {
     saveTrackRecord(this.trackId, updated);
 
     // Award guarded finish purse ONCE (prevents double-count on pause/context recovery/re-renders)
-    const standings = this.computeStandings();
-    const playerPos = standings.find((r) => r.isPlayer)?.position ?? 1;
     const isPb = this.newRaceRecord || this.newLapRecord;
     const purse = awardFinishPurse(this.coinRun, this.mode, playerPos, isPb);
     if (purse && purse.totalPurse > 0) {
@@ -2050,7 +2426,12 @@ export class ApexDropEngine {
 
     // Keep shadow frustum tightly centered on active car
     this.sunLight.target.position.set(focusCar.x, 0, focusCar.z);
-    this.sunLight.position.set(focusCar.x + 56, 88, focusCar.z + 44);
+    if (this.mode === 'levels') {
+      const [sx, sy, sz] = LIGHTING_MOODS[this.activeMood].sunPosition;
+      this.sunLight.position.set(focusCar.x + sx * 0.42, sy * 0.46, focusCar.z + sz * 0.42);
+    } else {
+      this.sunLight.position.set(focusCar.x + 56, 88, focusCar.z + 44);
+    }
     this.sunLight.target.updateMatrixWorld();
 
     if (this.skyMesh) {
@@ -2077,8 +2458,9 @@ export class ApexDropEngine {
       }
     }
 
-    // Animate floating coins & grounded tarmac shadow rings without React re-renders
+    // Animate floating coins & knockable cones without React re-renders
     this.updateCoinMeshes();
+    this.updateConeMeshes();
 
     if (this.renderer) {
       this.renderer.render(this.scene, this.camera);
@@ -2252,15 +2634,48 @@ export class ApexDropEngine {
       previousBestLapTime: this.previousBestLapTime,
       previousBestSectorSplits: this.previousBestSectorSplits,
       walletCoins: this.walletCoins,
-      runCoins: this.coinRun.trackCoins + this.coinRun.driftBonusCoins + this.coinRun.finishPurse,
+      runCoins: this.coinRun.trackCoins + this.coinRun.driftBonusCoins + this.coinRun.finishPurse + this.levelStarBounty,
       trackCoins: this.coinRun.trackCoins,
       driftBonusCoins: this.coinRun.driftBonusCoins,
       finishPurse: this.coinRun.finishPurse,
       finishPurseBase: this.coinRun.finishPurseBase,
       finishPursePbBonus: this.coinRun.finishPursePbBonus,
+      coinMultiplier: this.mode === 'levels' ? this.coinMultiplier : 1,
+      levelStarBounty: this.levelStarBounty,
       coinStreak: this.coinRun.streak,
       coinStreakActive: this.coinRun.streakTimer > 0 && this.coinRun.streak >= 2,
       coinPopup: this.coinPopup,
+      selectedLevelId: this.selectedLevelId,
+      activeLevelId: this.mode === 'levels' ? (this.activeLevelConfig?.id ?? this.selectedLevelId) : null,
+      activeLevelName: this.mode === 'levels' ? (this.activeLevelConfig?.name ?? null) : null,
+      isReversed: Boolean(this.track.isReversed),
+      levelProgress: {
+        unlockedLevel: this.levelProgress.unlockedLevel,
+        levels: { ...this.levelProgress.levels },
+      },
+      levelTargetTimeMs: this.mode === 'levels' ? (this.activeLevelConfig?.targetTimeMs ?? null) : null,
+      levelSilverTimeMs: this.mode === 'levels' ? (this.activeLevelConfig?.silverTimeMs ?? null) : null,
+      levelGoldTimeMs: this.mode === 'levels' ? (this.activeLevelConfig?.goldTimeMs ?? null) : null,
+      levelCoinTarget: this.mode === 'levels' ? (this.activeLevelConfig?.coinTarget ?? 0) : 0,
+      levelObjectiveLabel:
+        this.mode === 'levels' && this.activeLevelConfig ? getLevelObjectiveLabel(this.activeLevelConfig) : null,
+      levelPassed: this.levelPassed,
+      levelStarsEarned: this.levelStarsEarned,
+      levelStarCriteria: this.levelStarCriteria,
+      levelUnlockedNext: this.levelUnlockedNext,
+      levelOnPace: (() => {
+        if (this.mode !== 'levels' || !this.activeLevelConfig || !player) return true;
+        const cfg = this.activeLevelConfig;
+        if (cfg.passRule === 'top3') return pos <= 3;
+        if (cfg.passRule === 'top2') return pos <= 2;
+        if (cfg.passRule === 'p1') return pos === 1;
+        const expectedTimeMs = Math.max(1000, this.raceTime * 1000);
+        const progress = Math.max(0.05, player.totalProgress / cfg.laps);
+        const projectedMs = expectedTimeMs / progress;
+        const timeGood = this.raceTime < 4.0 || projectedMs <= cfg.targetTimeMs * 1.03;
+        if (cfg.passRule === 'p1-or-target') return pos === 1 || timeGood;
+        return pos === 1 && timeGood;
+      })(),
       standings,
       minimapCars,
       trackRecords: { ...this.trackRecords },
@@ -2293,6 +2708,7 @@ export class ApexDropEngine {
 
     this.clearCarMeshes();
     this.disposeCoinMeshes();
+    this.disposeConeMeshes();
     if (this.builtTrack) {
       this.scene.remove(this.builtTrack.group);
       this.builtTrack.dispose();

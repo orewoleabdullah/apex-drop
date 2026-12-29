@@ -1,4 +1,4 @@
-export type RaceMode = 'race' | 'timetrial';
+export type RaceMode = 'levels' | 'race' | 'timetrial';
 
 export type GamePhase = 'title' | 'countdown' | 'racing' | 'paused' | 'finished';
 
@@ -11,6 +11,66 @@ export type TrackId = 'sunburst' | 'tangerine' | 'alpine';
 export type SurfaceType = 'asphalt' | 'kerb' | 'offroad' | 'boost';
 
 export type BoostTier = 0 | 1 | 2 | 3;
+
+export type LevelTierId = 'club' | 'grand-prix' | 'apex-master';
+
+export type LightingMoodId = 'morning' | 'afternoon' | 'alpenglow';
+
+export type SlickKind = 'wet' | 'dust';
+
+export interface SlickZoneDef {
+  sStart: number;
+  sEnd: number;
+  lateralOffset: number;
+  halfWidth: number;
+  gripMultiplier: number; // 0.72..0.78 applied to lateral grip only
+  kind: SlickKind;
+}
+
+export interface ConeState {
+  id: number;
+  x: number;
+  z: number;
+  y: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  rotX: number;
+  rotY: number;
+  rotZ: number;
+  rxv: number;
+  rzv: number;
+  knocked: boolean;
+  settled: boolean;
+  fade: number;
+}
+
+export interface AiDifficultyProfile {
+  speedScale: number;     // 0.78 (Lv1) -> 1.01 (Lv9)
+  cornerBravery: number;  // 0.72 -> 0.97
+  linePrecision: number;  // 0.0 -> 1.0 (tight apex hugging at high levels)
+  boostSkill: number;     // 0.0 -> 1.0 (boost-pad & corner-exit surge)
+  reactionJitter: number; // 0.0 -> 1.0 (small wobble at low levels)
+  rubberBandCap: number;  // max +- fractional pace nudge (<= 0.06 low, ~0.01 high)
+}
+
+export interface LevelRecord {
+  bestStars: 0 | 1 | 2 | 3;
+  bestTimeMs: number | null;
+  bestPosition: number | null;
+  claimedStarsMask: number; // bitmask 0..7
+}
+
+export interface LevelProgressState {
+  unlockedLevel: number; // integer 1..9
+  levels: Record<number, LevelRecord>;
+}
+
+export interface LevelStarCriterion {
+  star: 1 | 2 | 3;
+  label: string;
+  met: boolean;
+}
 
 export interface Vec2 {
   x: number;
@@ -103,6 +163,7 @@ export interface Track {
   region: string;
   difficulty: 'FAST' | 'TECHNICAL' | 'BALANCED';
   laps: number;
+  isReversed?: boolean;
   totalLength: number;
   samples: SplineSample[];
   sampleSpacing: number;
@@ -163,6 +224,7 @@ export interface CarState {
   boostStrength: number;
   boostActiveTier: BoostTier;
   surface: SurfaceType;
+  onSlickZone: SlickKind | null;
   wallScraping: boolean;
   lastImpactSpeed: number;
   braking: boolean;
@@ -322,9 +384,27 @@ export interface HudSnapshot {
   finishPurse: number;
   finishPurseBase: number;
   finishPursePbBonus: number;
+  coinMultiplier: number;
+  levelStarBounty: number;
   coinStreak: number;
   coinStreakActive: boolean;
   coinPopup: CoinPopupNotice | null;
+  // Championship Ladder (LEVELS mode)
+  selectedLevelId: number;
+  activeLevelId: number | null;
+  activeLevelName: string | null;
+  isReversed: boolean;
+  levelProgress: LevelProgressState;
+  levelTargetTimeMs: number | null;
+  levelSilverTimeMs: number | null;
+  levelGoldTimeMs: number | null;
+  levelCoinTarget: number;
+  levelObjectiveLabel: string | null;
+  levelPassed: boolean;
+  levelStarsEarned: 0 | 1 | 2 | 3;
+  levelStarCriteria: LevelStarCriterion[];
+  levelUnlockedNext: boolean;
+  levelOnPace: boolean;
   standings: StandingRow[];
   minimapCars: MinimapCar[];
   trackRecords: Record<TrackId, SavedTrackRecord>;

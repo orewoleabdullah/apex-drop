@@ -39,7 +39,7 @@ export interface CoinState {
 
 export interface CoinPickupEvent {
   coin: CoinState;
-  baseValue: 1 | 3;
+  baseValue: number;
   awardedValue: number;
   driftBonus: number;
   isDrift: boolean;
@@ -356,7 +356,8 @@ export function stepCoins(
   player: CarState | null,
   allowPickup: boolean,
   elapsedTime: number,
-  dt: number
+  dt: number,
+  coinMultiplier = 1
 ): CoinPickupEvent[] {
   const events: CoinPickupEvent[] = [];
 
@@ -405,7 +406,9 @@ export function stepCoins(
       run.streakTimer = COIN_STREAK_WINDOW;
 
       const isDrift = isPlayerActivelyDrifting(player!);
-      const baseValue = c.value;
+      const mult = Math.max(1, Number.isFinite(coinMultiplier) ? coinMultiplier : 1);
+      const rawBase = c.value;
+      const baseValue = Math.max(rawBase, Math.round(rawBase * mult));
       const awardedValue = isDrift ? baseValue * 2 : baseValue;
       const driftBonus = awardedValue - baseValue;
 
@@ -431,15 +434,18 @@ export function stepCoins(
 export function computeFinishPurse(
   mode: RaceMode,
   position: number,
-  isNewPersonalBest: boolean
+  isNewPersonalBest: boolean,
+  coinMultiplier = 1
 ): FinishPurseBreakdown {
   if (mode === 'timetrial') {
     const basePurse = 10;
     const pbBonus = isNewPersonalBest ? 15 : 0;
     return { basePurse, pbBonus, totalPurse: basePurse + pbBonus };
   }
-  const byPos: Record<number, number> = { 1: 25, 2: 15, 3: 10, 4: 5 };
-  const basePurse = byPos[position] ?? 5;
+  const byPos: Record<number, number> = { 1: 25, 2: 15, 3: 10, 4: 5, 5: 3 };
+  const rawBase = byPos[position] ?? 5;
+  const mult = mode === 'levels' ? Math.max(1, Number.isFinite(coinMultiplier) ? coinMultiplier : 1) : 1;
+  const basePurse = Math.round(rawBase * mult);
   return { basePurse, pbBonus: 0, totalPurse: basePurse };
 }
 
@@ -451,10 +457,11 @@ export function awardFinishPurse(
   run: CoinRunState,
   mode: RaceMode,
   position: number,
-  isNewPersonalBest: boolean
+  isNewPersonalBest: boolean,
+  coinMultiplier = 1
 ): FinishPurseBreakdown | null {
   if (run.purseAwarded) return null;
-  const breakdown = computeFinishPurse(mode, position, isNewPersonalBest);
+  const breakdown = computeFinishPurse(mode, position, isNewPersonalBest, coinMultiplier);
   run.purseAwarded = true;
   run.finishPurse = breakdown.totalPurse;
   run.finishPurseBase = breakdown.basePurse;
