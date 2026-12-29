@@ -138,8 +138,8 @@ export default function App() {
   const handleImportBackup = (parsed: ParsedBackupResult) => {
     engineRef.current?.applyImportedBackup(parsed);
   };
-  const handleResetAllRecords = () => {
-    engineRef.current?.resetAllRecords();
+  const handleResetAllRecords = (resetWallet: boolean) => {
+    engineRef.current?.resetAllRecords(resetWallet);
   };
 
   const showWarmupSplash = !hud?.engineReady && !hud?.webglFailed;

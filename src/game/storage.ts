@@ -145,15 +145,61 @@ export function loadAllTrackRecords(): Record<TrackId, SavedTrackRecord> {
   };
 }
 
-export function clearAllTrackRecords(): Record<TrackId, SavedTrackRecord> {
+export function clearAllTrackRecords(options?: { resetWallet?: boolean }): Record<TrackId, SavedTrackRecord> {
   for (const id of TRACK_IDS) {
     storageRemove(STORAGE_PREFIX + id);
+  }
+  if (options?.resetWallet) {
+    storageRemove(STORAGE_PREFIX + 'wallet_coins');
   }
   return {
     sunburst: cloneEmptyRecord(),
     tangerine: cloneEmptyRecord(),
     alpine: cloneEmptyRecord(),
   };
+}
+
+const MAX_WALLET_COINS = 99_999_999;
+
+export function sanitizeWalletCoins(v: unknown): number {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) return 0;
+  return Math.min(MAX_WALLET_COINS, Math.floor(v));
+}
+
+export function getWalletCoins(): number {
+  const raw = storageGet(STORAGE_PREFIX + 'wallet_coins');
+  if (!raw) return 0;
+  const parsed = Number(raw);
+  return sanitizeWalletCoins(parsed);
+}
+
+export function setWalletCoins(amount: number): number {
+  const next = sanitizeWalletCoins(amount);
+  storageSet(STORAGE_PREFIX + 'wallet_coins', String(next));
+  return next;
+}
+
+export function addCoins(delta: number): number {
+  const current = getWalletCoins();
+  if (typeof delta !== 'number' || !Number.isFinite(delta) || delta <= 0) {
+    return current;
+  }
+  const add = Math.floor(delta);
+  if (add <= 0) return current;
+  return setWalletCoins(current + add);
+}
+
+export function spendCoins(amount: number): { ok: boolean; balance: number } {
+  const current = getWalletCoins();
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) {
+    return { ok: false, balance: current };
+  }
+  const cost = Math.floor(amount);
+  if (cost <= 0 || cost > current) {
+    return { ok: false, balance: current };
+  }
+  const next = setWalletCoins(current - cost);
+  return { ok: true, balance: next };
 }
 
 const LEGACY_LIVERY_MAP: Record<string, string> = {
@@ -217,6 +263,7 @@ export function saveGraphicsQuality(quality: GraphicsQuality): void {
 export interface SaveBackupPayload {
   version: 1;
   exportedAt: string;
+  walletCoins: number;
   records: Record<TrackId, Omit<SavedTrackRecord, 'ghostFrames'>>;
   ghosts: Record<TrackId, SavedTrackRecord['ghostFrames']>;
   settings: {
@@ -229,11 +276,13 @@ export interface SaveBackupPayload {
 
 export function createSaveBackup(
   records: Record<TrackId, SavedTrackRecord>,
-  settings: SaveBackupPayload['settings']
+  settings: SaveBackupPayload['settings'],
+  walletCoins: number = getWalletCoins()
 ): SaveBackupPayload {
   return {
     version: 1,
     exportedAt: new Date().toISOString(),
+    walletCoins: sanitizeWalletCoins(walletCoins),
     records: {
       sunburst: {
         bestRaceTime: records.sunburst.bestRaceTime,
@@ -266,6 +315,8 @@ export function createSaveBackup(
 export interface ParsedBackupResult {
   ok: true;
   records: Record<TrackId, SavedTrackRecord>;
+  walletCoins: number;
+  hasWalletField: boolean;
   settings: Partial<SaveBackupPayload['settings']>;
   importedTrackCount: number;
   importedGhostCount: number;
@@ -298,6 +349,16 @@ export function validateAndParseBackup(rawJson: string): ParsedBackupResult | Pa
   }
   if (!obj.records || typeof obj.records !== 'object' || Array.isArray(obj.records)) {
     return { ok: false, error: 'Backup is missing a valid "records" object.' };
+  }
+
+  let walletCoins = 0;
+  let hasWalletField = false;
+  if (obj.walletCoins !== undefined) {
+    if (typeof obj.walletCoins !== 'number' || !Number.isFinite(obj.walletCoins) || obj.walletCoins < 0) {
+      return { ok: false, error: 'Invalid "walletCoins" value (must be a non-negative number).' };
+    }
+    walletCoins = sanitizeWalletCoins(obj.walletCoins);
+    hasWalletField = true;
   }
 
   const rawRecords = obj.records as Record<string, unknown>;
@@ -356,6 +417,8 @@ export function validateAndParseBackup(rawJson: string): ParsedBackupResult | Pa
   return {
     ok: true,
     records: outRecords,
+    walletCoins,
+    hasWalletField,
     settings,
     importedTrackCount,
     importedGhostCount,
@@ -364,7 +427,8 @@ export function validateAndParseBackup(rawJson: string): ParsedBackupResult | Pa
 
 export function flushAllRecordsAndSettings(
   records: Record<TrackId, SavedTrackRecord>,
-  settings: SaveBackupPayload['settings']
+  settings: SaveBackupPayload['settings'],
+  walletCoins?: number
 ): void {
   for (const id of TRACK_IDS) {
     saveTrackRecord(id, records[id]);
@@ -373,6 +437,9 @@ export function flushAllRecordsAndSettings(
   saveSelectedLiveryId(settings.selectedLiveryId);
   saveMuted(settings.muted);
   saveGraphicsQuality(settings.graphicsQuality);
+  if (walletCoins !== undefined) {
+    setWalletCoins(walletCoins);
+  }
 }
 
 export function formatTime(seconds: number | null | undefined): string {

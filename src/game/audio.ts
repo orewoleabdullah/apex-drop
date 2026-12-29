@@ -382,6 +382,84 @@ export class ProceduralAudio {
     });
   }
 
+  playCoinPickup(opts: { isApex: boolean; isDrift: boolean; streak: number }): void {
+    try {
+      if (!this.ctx || !this.masterGain || this.muted || this.ctx.state === 'suspended') return;
+      const t = this.ctx.currentTime;
+      // C major pentatonic ascending scale (C5 -> E6), capped cleanly so chimes stay warm & musical
+      const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51];
+      const idx = Math.min(scale.length - 1, Math.max(0, opts.streak - 1));
+      const baseFreq = scale[idx];
+
+      // Fundamental crisp arcade coin tone
+      const osc1 = this.ctx.createOscillator();
+      const gain1 = this.ctx.createGain();
+      osc1.type = opts.isApex ? 'triangle' : 'sine';
+      osc1.frequency.setValueAtTime(baseFreq, t);
+      osc1.frequency.setValueAtTime(baseFreq * 1.25, t + 0.055);
+      gain1.gain.setValueAtTime(opts.isApex ? 0.17 : 0.14, t);
+      gain1.gain.exponentialRampToValueAtTime(0.001, t + (opts.isApex ? 0.24 : 0.19));
+      osc1.connect(gain1);
+      gain1.connect(this.masterGain);
+      osc1.start(t);
+      osc1.stop(t + 0.25);
+
+      // Delicate bell harmonic overtone (~1 octave + fifth shimmer)
+      const osc2 = this.ctx.createOscillator();
+      const gain2 = this.ctx.createGain();
+      osc2.type = 'sine';
+      const overtone = opts.isDrift ? baseFreq * 3.0 : baseFreq * 2.5;
+      osc2.frequency.setValueAtTime(overtone, t + 0.02);
+      gain2.gain.setValueAtTime(opts.isDrift ? 0.085 : 0.055, t + 0.02);
+      gain2.gain.exponentialRampToValueAtTime(0.001, t + (opts.isApex || opts.isDrift ? 0.23 : 0.18));
+      osc2.connect(gain2);
+      gain2.connect(this.masterGain);
+      osc2.start(t + 0.02);
+      osc2.stop(t + 0.24);
+
+      // Extra warm chordal shimmer for Apex Bonus (value: 3) or Drift x2 pickups
+      if (opts.isApex || opts.isDrift) {
+        const osc3 = this.ctx.createOscillator();
+        const gain3 = this.ctx.createGain();
+        osc3.type = 'triangle';
+        const shimmerFreq = opts.isApex ? baseFreq * 1.5 : baseFreq * 2.0;
+        osc3.frequency.setValueAtTime(shimmerFreq, t + 0.065);
+        gain3.gain.setValueAtTime(0.08, t + 0.065);
+        gain3.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+        osc3.connect(gain3);
+        gain3.connect(this.masterGain);
+        osc3.start(t + 0.065);
+        osc3.stop(t + 0.25);
+      }
+    } catch {
+      // Ignore AudioContext scheduling errors
+    }
+  }
+
+  playFinishPurse(totalPurse: number): void {
+    try {
+      if (!this.ctx || !this.masterGain || this.muted || this.ctx.state === 'suspended' || totalPurse <= 0) return;
+      const t = this.ctx.currentTime + 0.28;
+      const ticks = Math.min(5, Math.max(3, Math.ceil(totalPurse / 8)));
+      const freqs = [783.99, 880.0, 1046.5, 1174.66, 1318.51];
+      for (let i = 0; i < ticks; i++) {
+        const start = t + i * 0.075;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freqs[i % freqs.length], start);
+        gain.gain.setValueAtTime(0.085, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.17);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(start);
+        osc.stop(start + 0.19);
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
   dispose(): void {
     try {
       this.ctx?.close();

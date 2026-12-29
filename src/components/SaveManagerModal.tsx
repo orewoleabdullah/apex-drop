@@ -18,6 +18,7 @@ import {
 import { TRACKS } from '../game/tracks';
 import type { GraphicsQuality, HudSnapshot } from '../game/types';
 import { BrandMark } from './BrandMark';
+import { CoinIcon } from './CoinIcon';
 
 interface SaveManagerModalProps {
   hud: HudSnapshot;
@@ -25,7 +26,7 @@ interface SaveManagerModalProps {
   onSetGraphicsQuality: (quality: GraphicsQuality) => void;
   onExportBackup: () => SaveBackupPayload;
   onImportBackup: (parsed: ParsedBackupResult) => void;
-  onResetAllRecords: () => void;
+  onResetAllRecords: (resetWallet: boolean) => void;
 }
 
 export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
@@ -38,6 +39,7 @@ export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [confirmingReset, setConfirmingReset] = useState(false);
+  const [resetWalletToo, setResetWalletToo] = useState(false);
   const [showPasteBox, setShowPasteBox] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
@@ -72,7 +74,7 @@ export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
     setShowPasteBox(false);
     setFeedback({
       kind: 'success',
-      message: `Imported ${result.importedTrackCount} track record${result.importedTrackCount === 1 ? '' : 's'} and ${result.importedGhostCount} ghost replay${result.importedGhostCount === 1 ? '' : 's'}.`,
+      message: `Imported ${result.importedTrackCount} track record${result.importedTrackCount === 1 ? '' : 's'}, ${result.importedGhostCount} ghost replay${result.importedGhostCount === 1 ? '' : 's'}${result.hasWalletField ? `, and ${result.walletCoins.toLocaleString()} coins` : ' (wallet unchanged — legacy backup)'}.`,
     });
   };
 
@@ -93,9 +95,15 @@ export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
   };
 
   const handleConfirmReset = () => {
-    onResetAllRecords();
+    onResetAllRecords(resetWalletToo);
     setConfirmingReset(false);
-    setFeedback({ kind: 'success', message: 'All saved lap records and ghosts cleared.' });
+    setResetWalletToo(false);
+    setFeedback({
+      kind: 'success',
+      message: resetWalletToo
+        ? 'All saved lap records, ghosts, and coin wallet cleared.'
+        : 'All saved lap records and ghosts cleared. Coin wallet kept safe.',
+    });
   };
 
   return (
@@ -162,9 +170,18 @@ export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
 
         {/* Per-track saved records table */}
         <div className="mt-4">
-          <div className="mb-2 flex items-center gap-1.5 text-[10px] font-bold tracking-[0.14em] text-[#5A6170] uppercase">
-            <HardDrive className="h-3.5 w-3.5" aria-hidden="true" />
-            Saved Circuit Records
+          <div className="mb-2 flex items-center justify-between gap-2 text-[10px] font-bold tracking-[0.14em] text-[#5A6170] uppercase">
+            <span className="inline-flex items-center gap-1.5">
+              <HardDrive className="h-3.5 w-3.5" aria-hidden="true" />
+              Saved Circuit Records
+            </span>
+            <span
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#F2B705]/20 px-2.5 py-0.5 text-[10px] font-extrabold text-[#171A21]"
+              aria-label={`Saved coin wallet: ${hud.walletCoins} coins`}
+            >
+              <CoinIcon size={13} className="h-3.5 w-3.5 shrink-0" />
+              <span className="font-mono-tab">{hud.walletCoins.toLocaleString()} Coins</span>
+            </span>
           </div>
           <div className="flex flex-col gap-2">
             {TRACKS.map((track) => {
@@ -302,29 +319,50 @@ export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
           {!confirmingReset ? (
             <button
               type="button"
-              onClick={() => setConfirmingReset(true)}
+              onClick={() => {
+                setResetWalletToo(false);
+                setConfirmingReset(true);
+              }}
               className="ceramic-btn inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#FAF6EE] px-4 py-2 text-xs font-bold text-[#E6392E] hover:bg-[#FEE8E7]"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               Reset All Records
             </button>
           ) : (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-bold text-[#9B1C14]">Clear all times &amp; ghosts?</span>
-              <button
-                type="button"
-                onClick={handleConfirmReset}
-                className="enamel-cta cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-bold"
-              >
-                Confirm Clear
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmingReset(false)}
-                className="ceramic-btn cursor-pointer rounded-full bg-[#ECE5D6] px-3.5 py-1.5 text-xs font-bold text-[#171A21]"
-              >
-                Cancel
-              </button>
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold text-[#9B1C14]">
+                  Clear all times &amp; ghosts?{resetWalletToo ? '' : ' (Coins kept safe)'}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleConfirmReset}
+                  className="enamel-cta cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-bold"
+                >
+                  Confirm Clear
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmingReset(false);
+                    setResetWalletToo(false);
+                  }}
+                  className="ceramic-btn cursor-pointer rounded-full bg-[#ECE5D6] px-3.5 py-1.5 text-xs font-bold text-[#171A21]"
+                >
+                  Cancel
+                </button>
+              </div>
+              <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] font-semibold text-[#5A6170]">
+                <input
+                  type="checkbox"
+                  checked={resetWalletToo}
+                  onChange={(e) => setResetWalletToo(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded accent-[#E6392E]"
+                />
+                <span>
+                  Also reset coin wallet ({hud.walletCoins.toLocaleString()} coins)
+                </span>
+              </label>
             </div>
           )}
 

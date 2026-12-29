@@ -10,6 +10,7 @@ import {
   Timer,
 } from 'lucide-react';
 import { BrandMark } from './BrandMark';
+import { CoinIcon } from './CoinIcon';
 import { PLAYER_LIVERIES } from '../game/liveries';
 import { formatTime } from '../game/storage';
 import { TRACKS } from '../game/tracks';
@@ -82,6 +83,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
         {/* Top-right compact ceramic utility pills */}
         <div className="pointer-events-auto flex items-center gap-1.5">
+          <div
+            className="ceramic-card inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-extrabold text-[#171A21]"
+            aria-label={`Saved coin wallet: ${hud.walletCoins} coins`}
+            title="Banked Coin Wallet"
+          >
+            <CoinIcon size={17} className="h-[17px] w-[17px] shrink-0" />
+            <span className="font-mono-tab leading-none">{hud.walletCoins.toLocaleString()}</span>
+          </div>
           <button
             type="button"
             onClick={onOpenSaveManager}

@@ -7,6 +7,7 @@ import {
   loadDriverTag,
 } from '../brand/lapCard';
 import { BrandMark } from './BrandMark';
+import { CoinIcon } from './CoinIcon';
 import { formatTime } from '../game/storage';
 import type { HudSnapshot } from '../game/types';
 
@@ -53,7 +54,7 @@ export const FinishModal: React.FC<FinishModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center overflow-y-auto bg-[#171A21]/38 p-4 backdrop-blur-[2px]">
-      <div className="ceramic-card-solid my-auto w-full max-w-md rounded-3xl p-5 sm:p-6">
+      <div className="ceramic-card-solid my-auto max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-3xl p-5 sm:p-6">
         {/* Official Rally Timing Slip Header */}
         <div className="flex items-start justify-between gap-2 border-b border-dashed border-[#171A21]/20 pb-4">
           <div className="flex items-start gap-3">
@@ -146,6 +147,50 @@ export const FinishModal: React.FC<FinishModalProps> = ({
             </div>
           </div>
         )}
+
+        {/* Compact Dotted-Leader Coins Breakdown Timing Slip */}
+        <div
+          className="mt-3.5 rounded-2xl border border-[#171A21]/10 bg-white/85 px-3.5 py-2.5"
+          aria-label="Coins earned breakdown"
+        >
+          <div className="mb-1.5 flex items-center justify-between text-[10px] font-bold tracking-[0.14em] text-[#5A6170] uppercase">
+            <span className="inline-flex items-center gap-1.5">
+              <CoinIcon size={14} className="h-3.5 w-3.5 shrink-0" />
+              Coins Breakdown
+            </span>
+            <span className="font-mono-tab text-[#171A21]">
+              Wallet: {hud.walletCoins.toLocaleString()}
+            </span>
+          </div>
+          <div className="space-y-1 text-xs">
+            <div className="flex items-center gap-2 text-[#171A21]/85">
+              <span className="font-semibold whitespace-nowrap">Track Coins</span>
+              <span className="timing-leader h-2 flex-1" aria-hidden="true" />
+              <span className="font-mono-tab font-bold text-[#171A21]">+{hud.trackCoins}</span>
+            </div>
+            <div className="flex items-center gap-2 text-[#171A21]/85">
+              <span className="font-semibold whitespace-nowrap">Drift Bonus</span>
+              <span className="timing-leader h-2 flex-1" aria-hidden="true" />
+              <span className="font-mono-tab font-bold text-[#C99600]">+{hud.driftBonusCoins}</span>
+            </div>
+            <div className="flex items-center gap-2 text-[#171A21]/85">
+              <span className="font-semibold whitespace-nowrap">
+                Finish Purse
+                {hud.finishPursePbBonus > 0 ? ` (incl. +${hud.finishPursePbBonus} PB)` : ''}
+              </span>
+              <span className="timing-leader h-2 flex-1" aria-hidden="true" />
+              <span className="font-mono-tab font-bold text-[#1C9B68]">+{hud.finishPurse}</span>
+            </div>
+            <div className="mt-1.5 flex items-center gap-2 border-t border-dashed border-[#171A21]/18 pt-1.5 font-extrabold text-[#171A21]">
+              <span className="font-display text-xs uppercase whitespace-nowrap">Run Total</span>
+              <span className="timing-leader h-2 flex-1" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1 font-mono-tab text-sm text-[#171A21]">
+                <CoinIcon size={14} className="h-3.5 w-3.5 shrink-0" />
+                +{hud.runCoins}
+              </span>
+            </div>
+          </div>
+        </div>
 
         {/* Compact Share Card + One-Click PNG Download row */}
         <div className="mt-4 flex items-center gap-2">

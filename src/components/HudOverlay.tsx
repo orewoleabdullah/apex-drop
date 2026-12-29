@@ -10,6 +10,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { BrandMark } from './BrandMark';
+import { CoinIcon } from './CoinIcon';
 import type { TouchInputState } from '../game/engine';
 import { formatDelta, formatTime } from '../game/storage';
 import { getTrack, toMinimapPoint } from '../game/tracks';
@@ -186,59 +187,105 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
     <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between pt-[max(0.625rem,env(safe-area-inset-top))] pr-[max(0.625rem,env(safe-area-inset-right))] pb-[max(0.625rem,env(safe-area-inset-bottom))] pl-[max(0.625rem,env(safe-area-inset-left))] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pr-[max(1rem,env(safe-area-inset-right))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))]">
       {/* Top perimeter row */}
       <div className="flex items-start justify-between gap-1.5 sm:gap-2">
-        {/* Top-Left: Frosted ceramic split pill (Emblem, POS, LAP, TIME) */}
-        <div className="ceramic-card flex items-center gap-2 rounded-full px-3 py-1.5 sm:gap-3.5 sm:px-4 sm:py-2">
-          <div className="hidden border-r border-[#171A21]/12 pr-3 sm:flex sm:items-center">
-            <BrandMark variant="badge" size={28} className="h-7 w-7 shrink-0" />
-          </div>
-          {hud.mode === 'race' && (
+        {/* Top-Left: Frosted ceramic split pill (Emblem, POS, LAP, TIME) + Coin Counter Pill */}
+        <div className="flex flex-col items-start gap-1.5 sm:flex-row sm:items-center sm:gap-2">
+          <div className="ceramic-card flex items-center gap-2 rounded-full px-3 py-1.5 sm:gap-3.5 sm:px-4 sm:py-2">
+            <div className="hidden border-r border-[#171A21]/12 pr-3 sm:flex sm:items-center">
+              <BrandMark variant="badge" size={28} className="h-7 w-7 shrink-0" />
+            </div>
+            {hud.mode === 'race' && (
+              <div className="border-r border-[#171A21]/12 pr-2 sm:pr-4">
+                <div className="text-[8px] font-bold tracking-[0.14em] text-[#5A6170] uppercase sm:text-[9px]">
+                  Pos
+                </div>
+                <div className="font-display flex items-baseline gap-0.5 leading-none">
+                  <span className="text-base font-extrabold text-[#171A21] sm:text-2xl">
+                    {ordinal(hud.position)}
+                  </span>
+                  <span className="text-[9px] font-bold text-[#5A6170] sm:text-xs">/{hud.totalCars}</span>
+                </div>
+              </div>
+            )}
+
             <div className="border-r border-[#171A21]/12 pr-2 sm:pr-4">
               <div className="text-[8px] font-bold tracking-[0.14em] text-[#5A6170] uppercase sm:text-[9px]">
-                Pos
+                Lap
               </div>
               <div className="font-display flex items-baseline gap-0.5 leading-none">
-                <span className="text-base font-extrabold text-[#171A21] sm:text-2xl">
-                  {ordinal(hud.position)}
-                </span>
-                <span className="text-[9px] font-bold text-[#5A6170] sm:text-xs">/{hud.totalCars}</span>
+                <span className="text-base font-extrabold text-[#171A21] sm:text-2xl">{hud.lap}</span>
+                <span className="text-[9px] font-bold text-[#5A6170] sm:text-xs">/{hud.totalLaps}</span>
               </div>
             </div>
-          )}
 
-          <div className="border-r border-[#171A21]/12 pr-2 sm:pr-4">
-            <div className="text-[8px] font-bold tracking-[0.14em] text-[#5A6170] uppercase sm:text-[9px]">
-              Lap
-            </div>
-            <div className="font-display flex items-baseline gap-0.5 leading-none">
-              <span className="text-base font-extrabold text-[#171A21] sm:text-2xl">{hud.lap}</span>
-              <span className="text-[9px] font-bold text-[#5A6170] sm:text-xs">/{hud.totalLaps}</span>
+            <div className="pr-0.5">
+              <div className="flex items-center gap-1.5 text-[8px] font-bold tracking-[0.14em] text-[#5A6170] uppercase sm:text-[9px]">
+                <span>{hud.mode === 'timetrial' ? 'Lap' : 'Time'}</span>
+                {hud.mode === 'timetrial' && hud.hasGhost && (
+                  <span className="rounded-full bg-[#1E4ED8]/12 px-1.5 py-0.2 text-[#1E4ED8]">Ghost</span>
+                )}
+                <span className="hidden text-[#5A6170]/80 sm:inline">
+                  · PB <span className="font-mono-tab text-[#171A21]">{formatTime(hud.personalBestLap)}</span>
+                </span>
+              </div>
+              <div className="flex items-baseline gap-1.5">
+                <span className="font-mono-tab text-sm font-bold leading-none text-[#171A21] sm:text-xl">
+                  {formatTime(hud.mode === 'timetrial' ? hud.currentLapTime : hud.raceTime)}
+                </span>
+                {hud.sectorDelta !== null && hud.sectorDeltaTimer > 0 && (
+                  <span
+                    className={`font-mono-tab text-[10px] font-extrabold sm:text-xs ${
+                      hud.sectorDelta <= 0 ? 'text-[#1C9B68]' : 'text-[#E6392E]'
+                    }`}
+                  >
+                    {formatDelta(hud.sectorDelta)}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
-          <div className="pr-0.5">
-            <div className="flex items-center gap-1.5 text-[8px] font-bold tracking-[0.14em] text-[#5A6170] uppercase sm:text-[9px]">
-              <span>{hud.mode === 'timetrial' ? 'Lap' : 'Time'}</span>
-              {hud.mode === 'timetrial' && hud.hasGhost && (
-                <span className="rounded-full bg-[#1E4ED8]/12 px-1.5 py-0.2 text-[#1E4ED8]">Ghost</span>
+          {/* Active HUD Coin Pill */}
+          <div className="relative flex flex-col items-start">
+            <div
+              className="ceramic-card flex items-center gap-1.5 rounded-full px-2.5 py-1.5 sm:gap-2 sm:px-3.5 sm:py-2"
+              aria-label={`Race coins collected: ${hud.runCoins}`}
+              data-testid="hud-coin-pill"
+            >
+              <CoinIcon size={18} className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" />
+              <span
+                key={`rc-${hud.runCoins}`}
+                className="animate-coin-pulse font-mono-tab text-sm font-extrabold leading-none text-[#171A21] sm:text-lg"
+              >
+                {hud.runCoins}
+              </span>
+              {hud.coinStreakActive && (
+                <span className="rounded-full bg-[#F2B705] px-1.5 py-0.5 font-display text-[9px] font-extrabold leading-none text-[#171A21] uppercase shadow-xs sm:text-[10px]">
+                  Chain ×{hud.coinStreak}
+                </span>
               )}
-              <span className="hidden text-[#5A6170]/80 sm:inline">
-                · PB <span className="font-mono-tab text-[#171A21]">{formatTime(hud.personalBestLap)}</span>
-              </span>
-            </div>
-            <div className="flex items-baseline gap-1.5">
-              <span className="font-mono-tab text-sm font-bold leading-none text-[#171A21] sm:text-xl">
-                {formatTime(hud.mode === 'timetrial' ? hud.currentLapTime : hud.raceTime)}
-              </span>
-              {hud.sectorDelta !== null && hud.sectorDeltaTimer > 0 && (
-                <span
-                  className={`font-mono-tab text-[10px] font-extrabold sm:text-xs ${
-                    hud.sectorDelta <= 0 ? 'text-[#1C9B68]' : 'text-[#E6392E]'
-                  }`}
-                >
-                  {formatDelta(hud.sectorDelta)}
+              {hud.coinPopup?.isDrift && (
+                <span className="rounded-full bg-[#E6392E] px-1.5 py-0.5 font-display text-[9px] font-extrabold leading-none text-[#FAF6EE] uppercase shadow-xs sm:text-[10px]">
+                  Drift ×2
                 </span>
               )}
             </div>
+
+            {/* Upright non-rotated coin pickup feedback popup */}
+            {hud.phase === 'racing' && hud.coinPopup && (
+              <div
+                key={`cp-${hud.coinPopup.id}`}
+                className={`animate-coin-float pointer-events-none absolute top-full left-1 mt-1.5 inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-display text-xs font-extrabold tracking-wide whitespace-nowrap uppercase shadow-[0_8px_20px_-6px_rgba(23,26,33,0.28)] sm:text-sm ${
+                  hud.coinPopup.isApex
+                    ? 'border-[#B8271E] bg-[#E6392E] text-[#FAF6EE]'
+                    : hud.coinPopup.isDrift
+                    ? 'border-[#C99600] bg-[#F2B705] text-[#171A21]'
+                    : 'border-[#171A21]/15 bg-[#FAF6EE] text-[#171A21]'
+                }`}
+              >
+                <CoinIcon size={13} className="h-3.5 w-3.5 shrink-0" />
+                <span>{hud.coinPopup.label}</span>
+              </div>
+            )}
           </div>
         </div>
 

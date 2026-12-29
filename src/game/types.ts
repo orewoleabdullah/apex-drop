@@ -265,6 +265,15 @@ export interface PopupNotice {
   tone: 'amber' | 'orange' | 'gold' | 'green' | 'red';
 }
 
+export interface CoinPopupNotice {
+  id: number;
+  amount: number;
+  label: string;
+  isDrift: boolean;
+  isApex: boolean;
+  streak: number;
+}
+
 export interface HudSnapshot {
   phase: GamePhase;
   mode: RaceMode;
@@ -306,6 +315,16 @@ export interface HudSnapshot {
   previousBestRaceTime: number | null;
   previousBestLapTime: number | null;
   previousBestSectorSplits: number[];
+  walletCoins: number;
+  runCoins: number;
+  trackCoins: number;
+  driftBonusCoins: number;
+  finishPurse: number;
+  finishPurseBase: number;
+  finishPursePbBonus: number;
+  coinStreak: number;
+  coinStreakActive: boolean;
+  coinPopup: CoinPopupNotice | null;
   standings: StandingRow[];
   minimapCars: MinimapCar[];
   trackRecords: Record<TrackId, SavedTrackRecord>;

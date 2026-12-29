@@ -94,6 +94,185 @@ export function createAwningStripeTexture(
   return tex;
 }
 
+export function createCoinFaceTexture(isApex: boolean): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 256);
+  ctx.clearRect(0, 0, 256, 256);
+
+  // Outer rim edge dark graphite micro-bezel
+  ctx.beginPath();
+  ctx.arc(128, 128, 128, 0, Math.PI * 2);
+  ctx.fillStyle = isApex ? TOKENS.vermilionDark : '#9E7300';
+  ctx.fill();
+
+  // Primary outer ring band (twin-ring vermilion/gold for Apex coins)
+  ctx.beginPath();
+  ctx.arc(128, 128, 120, 0, Math.PI * 2);
+  ctx.fillStyle = isApex ? TOKENS.vermilion : '#D99E00';
+  ctx.fill();
+
+  // Warm ivory enamel racing ticks on Apex coin bezel for unmistakable hierarchy
+  if (isApex) {
+    ctx.save();
+    ctx.translate(128, 128);
+    ctx.strokeStyle = TOKENS.ivory;
+    ctx.lineWidth = 5;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 102, Math.sin(a) * 102);
+      ctx.lineTo(Math.cos(a) * 116, Math.sin(a) * 116);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Inner gold bevel separator
+    ctx.beginPath();
+    ctx.arc(128, 128, 99, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFE46B';
+    ctx.fill();
+  }
+
+  // Main brushed Buttercup Gold coin face with radial specular gradient
+  const faceR = isApex ? 91 : 104;
+  const grad = ctx.createRadialGradient(96, 86, 12, 128, 128, faceR);
+  grad.addColorStop(0.0, '#FFF1A8');
+  grad.addColorStop(0.38, TOKENS.gold);
+  grad.addColorStop(0.84, '#E0A300');
+  grad.addColorStop(1.0, '#B88300');
+  ctx.beginPath();
+  ctx.arc(128, 128, faceR, 0, Math.PI * 2);
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Subtle concentric milled coin grooves
+  ctx.strokeStyle = 'rgba(130, 88, 0, 0.22)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(128, 128, faceR - 8, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255, 250, 224, 0.35)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(128, 128, faceR - 12, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Crisp diagonal specular sheen band
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(128, 128, faceR, 0, Math.PI * 2);
+  ctx.clip();
+  const sheen = ctx.createLinearGradient(40, 20, 210, 230);
+  sheen.addColorStop(0.0, 'rgba(255,255,255,0)');
+  sheen.addColorStop(0.42, 'rgba(255,255,255,0.28)');
+  sheen.addColorStop(0.55, 'rgba(255,255,255,0.06)');
+  sheen.addColorStop(1.0, 'rgba(255,255,255,0)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.restore();
+
+  // Stamped center A-apex chevron emblem
+  ctx.save();
+  ctx.translate(128, 128);
+  const s = isApex ? 0.92 : 1.02;
+  ctx.scale(s, s);
+
+  const drawApexMark = (offsetY: number, fill: string) => {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.moveTo(0, -54 + offsetY);
+    ctx.lineTo(44, 42 + offsetY);
+    ctx.lineTo(21, 42 + offsetY);
+    ctx.lineTo(0, -7 + offsetY);
+    ctx.lineTo(-21, 42 + offsetY);
+    ctx.lineTo(-44, 42 + offsetY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Inner speed crossbar
+    ctx.beginPath();
+    ctx.moveTo(-18, 15 + offsetY);
+    ctx.lineTo(18, 15 + offsetY);
+    ctx.lineTo(24, 30 + offsetY);
+    ctx.lineTo(-24, 30 + offsetY);
+    ctx.closePath();
+    ctx.fill();
+  };
+
+  // Highlight bevel below, deep stamped ink/vermilion recess above
+  drawApexMark(3.5, 'rgba(255, 249, 214, 0.72)');
+  drawApexMark(0, isApex ? TOKENS.vermilion : '#7A5400');
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function createCoinRimTexture(isApex: boolean): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 64);
+  if (isApex) {
+    // Twin-ring Vermilion Lacquer enamel center with polished gold bevel edges
+    ctx.fillStyle = '#FFE46B';
+    ctx.fillRect(0, 0, 256, 64);
+    ctx.fillStyle = TOKENS.vermilion;
+    ctx.fillRect(0, 12, 256, 40);
+    // Subtle milled diagonal coin edge notches
+    ctx.fillStyle = 'rgba(250,246,238,0.28)';
+    for (let x = 0; x < 256; x += 16) {
+      ctx.fillRect(x, 12, 5, 40);
+    }
+  } else {
+    // Milled Buttercup Gold coin rim
+    ctx.fillStyle = '#E0A300';
+    ctx.fillRect(0, 0, 256, 64);
+    ctx.fillStyle = '#FFE97D';
+    ctx.fillRect(0, 0, 256, 9);
+    ctx.fillRect(0, 55, 256, 9);
+    ctx.fillStyle = 'rgba(130, 88, 0, 0.35)';
+    for (let x = 0; x < 256; x += 12) {
+      ctx.fillRect(x, 9, 4, 46);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function createCoinShadowTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(128, 128);
+  ctx.clearRect(0, 0, 128, 128);
+
+  // Soft dark contact shadow oval core
+  const shadowGrad = ctx.createRadialGradient(64, 64, 6, 64, 64, 46);
+  shadowGrad.addColorStop(0.0, 'rgba(23, 26, 33, 0.46)');
+  shadowGrad.addColorStop(0.58, 'rgba(23, 26, 33, 0.22)');
+  shadowGrad.addColorStop(1.0, 'rgba(23, 26, 33, 0.0)');
+  ctx.fillStyle = shadowGrad;
+  ctx.fillRect(0, 0, 128, 128);
+
+  // Crisp subtle golden target ring for unambiguous 3D tarmac alignment
+  ctx.beginPath();
+  ctx.arc(64, 64, 47, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(242, 183, 5, 0.62)';
+  ctx.lineWidth = 4.5;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(64, 64, 52, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(255, 244, 184, 0.30)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export interface TrackTextureSet {
   asphaltMap: THREE.CanvasTexture;
   asphaltBump: THREE.CanvasTexture;
@@ -107,6 +286,11 @@ export interface TrackTextureSet {
   awningMap: THREE.CanvasTexture;
   shadowDiscMap: THREE.CanvasTexture;
   particleMap: THREE.CanvasTexture;
+  coinFaceStdMap: THREE.CanvasTexture;
+  coinRimStdMap: THREE.CanvasTexture;
+  coinFaceApexMap: THREE.CanvasTexture;
+  coinRimApexMap: THREE.CanvasTexture;
+  coinShadowMap: THREE.CanvasTexture;
   waterMap: THREE.CanvasTexture | null;
   dispose: () => void;
 }
@@ -382,6 +566,13 @@ export function createTrackTextures(
     );
   }
 
+  // 13. Die-cast racing medallion coins & grounded shadow target ring
+  const coinFaceStdMap = track(createCoinFaceTexture(false));
+  const coinRimStdMap = track(createCoinRimTexture(false));
+  const coinFaceApexMap = track(createCoinFaceTexture(true));
+  const coinRimApexMap = track(createCoinRimTexture(true));
+  const coinShadowMap = track(createCoinShadowTexture());
+
   return {
     asphaltMap,
     asphaltBump,
@@ -395,6 +586,11 @@ export function createTrackTextures(
     awningMap,
     shadowDiscMap,
     particleMap,
+    coinFaceStdMap,
+    coinRimStdMap,
+    coinFaceApexMap,
+    coinRimApexMap,
+    coinShadowMap,
     waterMap,
     dispose: () => {
       for (const tex of all) tex.dispose();

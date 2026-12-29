@@ -4,6 +4,22 @@ import { computeAiInput } from './ai';
 import { ProceduralAudio } from './audio';
 import { cycleCameraMode, getCameraRigParams, normalizeAngle, stepCameraYaw } from './camera';
 import { createCarMesh, syncCarMesh, type CarMeshRig } from './carMesh';
+import {
+  COIN_BASE_Y,
+  COIN_BOB_FREQ,
+  COIN_MAGNET_DURATION,
+  COIN_SHADOW_Y,
+  addCoins,
+  awardFinishPurse,
+  createCoinRunState,
+  getCoinBobOffset,
+  getCoinPopupText,
+  getWalletCoins,
+  respawnTrackCoins,
+  setWalletCoins,
+  stepCoins,
+  type CoinRunState,
+} from './coins';
 import { getLiveryById, getRivalLiveries } from './liveries';
 import { createCarState, FIXED_DT, MAX_SPEED, resolveCarCollisions, stepCarPhysics } from './physics';
 import {
@@ -33,6 +49,7 @@ import type {
   CameraMode,
   CarInput,
   CarState,
+  CoinPopupNotice,
   GamePhase,
   GhostFrame,
   GraphicsQuality,
@@ -141,6 +158,18 @@ export class ApexDropEngine {
   private dummyObj = new THREE.Object3D();
   private tmpColor = new THREE.Color();
 
+  // Instanced 3D coin meshes & grounded contact shadow rings (3 draw calls total!)
+  private coinRun: CoinRunState;
+  private walletCoins = 0;
+  private coinStdMesh: THREE.InstancedMesh | null = null;
+  private coinApexMesh: THREE.InstancedMesh | null = null;
+  private coinShadowMesh: THREE.InstancedMesh | null = null;
+  private coinStdIndices: number[] = [];
+  private coinApexIndices: number[] = [];
+  private coinPopup: CoinPopupNotice | null = null;
+  private coinPopupTimer = 0;
+  private coinPopupSeq = 1;
+
   // Game state
   private phase: GamePhase = 'title';
   private mode: RaceMode = 'race';
@@ -214,7 +243,9 @@ export class ApexDropEngine {
     this.selectedLiveryId = loadSelectedLiveryId();
     this.graphicsQuality = loadGraphicsQuality();
     this.trackRecords = loadAllTrackRecords();
+    this.walletCoins = getWalletCoins();
     this.track = getTrack(this.trackId);
+    this.coinRun = createCoinRunState(this.track);
     this.fullscreenSupported = this.detectFullscreenSupport();
 
     this.audio = new ProceduralAudio();
@@ -451,7 +482,7 @@ export class ApexDropEngine {
       const savedPhase = this.phase;
       const savedCars = this.cars;
       const savedSkidCount = this.skidCount;
-      this.loadTrack(this.trackId);
+      this.loadTrack(this.trackId, true);
       this.cars = savedCars;
       this.rebuildCarMeshes();
       if (this.skidMesh) {
@@ -462,6 +493,7 @@ export class ApexDropEngine {
       }
       if (this.smokeMesh) this.smokeMesh.instanceMatrix.needsUpdate = true;
       if (this.sparkMesh) this.sparkMesh.instanceMatrix.needsUpdate = true;
+      this.updateCoinMeshes();
       this.applyGraphicsQualityToScene();
       this.phase = savedPhase === 'racing' || savedPhase === 'countdown' ? 'paused' : savedPhase;
       this.contextLost = false;
@@ -727,11 +759,225 @@ export class ApexDropEngine {
     }
   }
 
-  private loadTrack(id: TrackId): void {
+  private disposeCoinMeshes(): void {
+    const meshes = [this.coinStdMesh, this.coinApexMesh, this.coinShadowMesh];
+    for (const m of meshes) {
+      if (!m) continue;
+      this.scene.remove(m);
+      m.geometry.dispose();
+      if (Array.isArray(m.material)) {
+        for (const mat of m.material) mat.dispose();
+      } else {
+        m.material.dispose();
+      }
+    }
+    this.coinStdMesh = null;
+    this.coinApexMesh = null;
+    this.coinShadowMesh = null;
+    this.coinStdIndices = [];
+    this.coinApexIndices = [];
+  }
+
+  private rebuildCoinMeshes(): void {
+    this.disposeCoinMeshes();
+    if (!this.textures) return;
+
+    const coins = this.coinRun.coins;
+    this.coinStdIndices = [];
+    this.coinApexIndices = [];
+    for (let i = 0; i < coins.length; i++) {
+      if (coins[i].kind === 'apex') {
+        this.coinApexIndices.push(i);
+      } else {
+        this.coinStdIndices.push(i);
+      }
+    }
+
+    if (this.coinStdIndices.length > 0) {
+      const stdGeom = new THREE.CylinderGeometry(0.68, 0.68, 0.16, 20);
+      stdGeom.rotateX(Math.PI / 2);
+      const stdRimMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: this.textures.coinRimStdMap,
+        metalness: 0.72,
+        roughness: 0.24,
+        emissive: new THREE.Color(0x523700),
+        emissiveIntensity: 0.35,
+      });
+      const stdFaceMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: this.textures.coinFaceStdMap,
+        metalness: 0.68,
+        roughness: 0.24,
+        emissive: new THREE.Color(0x4a3100),
+        emissiveIntensity: 0.32,
+      });
+      const stdMesh = new THREE.InstancedMesh(
+        stdGeom,
+        [stdRimMat, stdFaceMat, stdFaceMat],
+        this.coinStdIndices.length
+      );
+      stdMesh.frustumCulled = false;
+      stdMesh.castShadow = false;
+      stdMesh.receiveShadow = false;
+      this.coinStdMesh = stdMesh;
+      this.scene.add(stdMesh);
+    }
+
+    if (this.coinApexIndices.length > 0) {
+      const apexGeom = new THREE.CylinderGeometry(0.86, 0.86, 0.22, 22);
+      apexGeom.rotateX(Math.PI / 2);
+      const apexRimMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: this.textures.coinRimApexMap,
+        metalness: 0.56,
+        roughness: 0.22,
+        emissive: new THREE.Color(0x7a160f),
+        emissiveIntensity: 0.42,
+      });
+      const apexFaceMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: this.textures.coinFaceApexMap,
+        metalness: 0.72,
+        roughness: 0.2,
+        emissive: new THREE.Color(0x614200),
+        emissiveIntensity: 0.45,
+      });
+      const apexMesh = new THREE.InstancedMesh(
+        apexGeom,
+        [apexRimMat, apexFaceMat, apexFaceMat],
+        this.coinApexIndices.length
+      );
+      apexMesh.frustumCulled = false;
+      apexMesh.castShadow = false;
+      apexMesh.receiveShadow = false;
+      this.coinApexMesh = apexMesh;
+      this.scene.add(apexMesh);
+    }
+
+    if (coins.length > 0) {
+      const shGeom = new THREE.PlaneGeometry(1, 1);
+      shGeom.rotateX(-Math.PI / 2);
+      const shMat = new THREE.MeshBasicMaterial({
+        map: this.textures.coinShadowMap,
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+        polygonOffsetUnits: -3,
+      });
+      const shMesh = new THREE.InstancedMesh(shGeom, shMat, coins.length);
+      shMesh.frustumCulled = false;
+      this.coinShadowMesh = shMesh;
+      this.scene.add(shMesh);
+    }
+
+    this.updateCoinMeshes();
+  }
+
+  private updateCoinMeshes(): void {
+    const coins = this.coinRun.coins;
+    if (coins.length === 0) return;
+    const player = this.cars.find((c) => c.isPlayer) ?? null;
+    const t = this.elapsedTime;
+
+    const updateGroup = (mesh: THREE.InstancedMesh | null, indices: number[], spinRate: number) => {
+      if (!mesh) return;
+      for (let i = 0; i < indices.length; i++) {
+        const c = coins[indices[i]];
+        if (c.magnetActive && player) {
+          const prog = 1 - Math.max(0, Math.min(1, c.magnetTimer / COIN_MAGNET_DURATION));
+          const ease = prog * prog;
+          const x = c.magnetStartX + (player.x - c.magnetStartX) * ease;
+          const y = c.magnetStartY + (1.42 - c.magnetStartY) * prog + Math.sin(prog * Math.PI) * 0.65;
+          const z = c.magnetStartZ + (player.z - c.magnetStartZ) * ease;
+          const sc = Math.max(0.08, 1 - ease * 0.88);
+          this.dummyObj.position.set(x, y, z);
+          this.dummyObj.rotation.set(0, t * spinRate + c.phase + prog * 15, 0);
+          this.dummyObj.scale.setScalar(sc);
+          this.dummyObj.updateMatrix();
+          mesh.setMatrixAt(i, this.dummyObj.matrix);
+        } else if (!c.collected) {
+          const bob = getCoinBobOffset(t, c.phase);
+          this.dummyObj.position.set(c.x, COIN_BASE_Y + bob, c.z);
+          this.dummyObj.rotation.set(0, t * spinRate + c.phase, 0);
+          this.dummyObj.scale.setScalar(Math.max(0.01, c.spawnScale));
+          this.dummyObj.updateMatrix();
+          mesh.setMatrixAt(i, this.dummyObj.matrix);
+        } else {
+          this.dummyObj.position.set(0, -100, 0);
+          this.dummyObj.rotation.set(0, 0, 0);
+          this.dummyObj.scale.setScalar(0);
+          this.dummyObj.updateMatrix();
+          mesh.setMatrixAt(i, this.dummyObj.matrix);
+        }
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+    };
+
+    updateGroup(this.coinStdMesh, this.coinStdIndices, 2.35);
+    updateGroup(this.coinApexMesh, this.coinApexIndices, 2.95);
+
+    if (this.coinShadowMesh) {
+      for (let i = 0; i < coins.length; i++) {
+        const c = coins[i];
+        if (!c.collected && !c.magnetActive) {
+          const bobNorm = (Math.sin(t * COIN_BOB_FREQ + c.phase) + 1) * 0.5;
+          const baseSize = c.kind === 'apex' ? 2.45 : 1.9;
+          const pulse = (1.0 - bobNorm * 0.2) * Math.max(0.01, c.spawnScale);
+          this.dummyObj.position.set(c.x, COIN_SHADOW_Y, c.z);
+          this.dummyObj.rotation.set(0, 0, 0);
+          this.dummyObj.scale.setScalar(baseSize * pulse);
+          this.dummyObj.updateMatrix();
+          this.coinShadowMesh.setMatrixAt(i, this.dummyObj.matrix);
+        } else {
+          this.dummyObj.position.set(0, -100, 0);
+          this.dummyObj.rotation.set(0, 0, 0);
+          this.dummyObj.scale.setScalar(0);
+          this.dummyObj.updateMatrix();
+          this.coinShadowMesh.setMatrixAt(i, this.dummyObj.matrix);
+        }
+      }
+      this.coinShadowMesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  private emitCoinBurst(x: number, z: number, isApex: boolean, isDrift: boolean): void {
+    const count = isApex && isDrift ? 18 : isApex || isDrift ? 14 : 9;
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2 + Math.random() * 0.35;
+      const spd = 6 + Math.random() * (isApex ? 8.5 : 6.0);
+      const col =
+        isApex && i % 3 === 0
+          ? TOKENS.hex.vermilion
+          : isDrift && i % 2 === 0
+          ? 0xfff8d6
+          : TOKENS.hex.gold;
+      this.spawnSpark(
+        x,
+        COIN_BASE_Y + 0.15,
+        z,
+        Math.cos(ang) * spd,
+        4.2 + Math.random() * 5.2,
+        Math.sin(ang) * spd,
+        col,
+        'spark',
+        isApex || isDrift ? 0.42 : 0.32,
+        isApex || isDrift ? 0.92 : 0.72
+      );
+    }
+  }
+
+  private loadTrack(id: TrackId, preserveCoins = false): void {
     this.trackId = id;
     this.track = getTrack(id);
+    if (!preserveCoins) {
+      this.coinRun = createCoinRunState(this.track);
+    }
 
     // Dispose old track assets cleanly
+    this.disposeCoinMeshes();
     if (this.builtTrack) {
       this.scene.remove(this.builtTrack.group);
       this.builtTrack.dispose();
@@ -751,6 +997,7 @@ export class ApexDropEngine {
     this.textures = createTrackTextures(this.track.palette, this.maxAnisotropy, id);
     this.builtTrack = buildTrackScene(this.track, this.textures);
     this.scene.add(this.builtTrack.group);
+    this.rebuildCoinMeshes();
 
     // Custom GLSL gradient sky dome with soft morning sun disc halo
     const sunDir = new THREE.Vector3(0.54, 0.48, 0.69).normalize();
@@ -1064,21 +1311,31 @@ export class ApexDropEngine {
   }
 
   public getSaveBackupPayload(): SaveBackupPayload {
-    return createSaveBackup(this.trackRecords, {
-      cameraMode: this.cameraMode,
-      selectedLiveryId: this.selectedLiveryId,
-      muted: this.audio.isMuted(),
-      graphicsQuality: this.graphicsQuality,
-    });
+    return createSaveBackup(
+      this.trackRecords,
+      {
+        cameraMode: this.cameraMode,
+        selectedLiveryId: this.selectedLiveryId,
+        muted: this.audio.isMuted(),
+        graphicsQuality: this.graphicsQuality,
+      },
+      this.walletCoins
+    );
   }
 
-  public resetAllRecords(): void {
-    this.trackRecords = clearAllTrackRecords();
+  public resetAllRecords(resetWallet = false): void {
+    this.trackRecords = clearAllTrackRecords({ resetWallet });
+    if (resetWallet) {
+      this.walletCoins = 0;
+    }
     this.emitHud(true);
   }
 
   public applyImportedBackup(parsed: ParsedBackupResult): void {
     this.trackRecords = parsed.records;
+    if (parsed.hasWalletField) {
+      this.walletCoins = setWalletCoins(parsed.walletCoins);
+    }
     if (parsed.settings.cameraMode) {
       this.cameraMode = parsed.settings.cameraMode;
     }
@@ -1144,6 +1401,10 @@ export class ApexDropEngine {
     this.previousBestSectorSplits = [];
     this.popup = null;
     this.popupTimer = 0;
+    this.coinPopup = null;
+    this.coinPopupTimer = 0;
+    this.coinRun = createCoinRunState(this.track);
+    this.updateCoinMeshes();
     this.currentLapGhost = [];
     this.bestLapGhostRun = [];
     this.bestRunSplits = [];
@@ -1203,6 +1464,10 @@ export class ApexDropEngine {
     this.audio.silenceLoops();
     this.goLightTimer = 0;
     this.popup = null;
+    this.coinPopup = null;
+    this.coinPopupTimer = 0;
+    this.coinRun = createCoinRunState(this.track);
+    this.updateCoinMeshes();
     this.clearSkids();
     this.clearParticles();
     this.setupDemoCars();
@@ -1350,6 +1615,11 @@ export class ApexDropEngine {
       if (this.popupTimer === 0) this.popup = null;
     }
 
+    if (this.coinPopupTimer > 0) {
+      this.coinPopupTimer = Math.max(0, this.coinPopupTimer - dt);
+      if (this.coinPopupTimer === 0) this.coinPopup = null;
+    }
+
     if (this.goLightTimer > 0) {
       this.goLightTimer = Math.max(0, this.goLightTimer - dt);
       if (this.goLightTimer === 0) this.updateGantryLights();
@@ -1467,6 +1737,10 @@ export class ApexDropEngine {
             this.audio.playCheckpoint(true);
             this.showPopup(`LAP ${car.lap}/${this.track.laps}`, 'amber', 1.3);
           }
+          // Respawn coins cleanly ONLY on a valid forward new lap
+          if (!ev.finished) {
+            respawnTrackCoins(this.coinRun);
+          }
           this.currentLapGhost = [];
         }
         if (ev.finished) {
@@ -1528,6 +1802,44 @@ export class ApexDropEngine {
       );
     } else if (this.phase === 'finished') {
       this.audio.silenceLoops();
+    }
+
+    // Fixed-timestep planar coin pickup (player only; never active in title demo or countdown)
+    const coinEvents = stepCoins(
+      this.coinRun,
+      playerCar,
+      this.phase === 'racing',
+      this.elapsedTime,
+      dt
+    );
+    if (coinEvents.length > 0) {
+      let burstAdded = 0;
+      let latest = coinEvents[coinEvents.length - 1];
+      for (const ce of coinEvents) {
+        burstAdded += ce.awardedValue;
+        this.walletCoins = addCoins(ce.awardedValue);
+        this.emitCoinBurst(ce.coin.x, ce.coin.z, ce.isApex, ce.isDrift);
+        this.audio.playCoinPickup({
+          isApex: ce.isApex,
+          isDrift: ce.isDrift,
+          streak: ce.streak,
+        });
+      }
+      // Coalesce multi-pickups cleanly into a single crisp upright popup
+      const label =
+        coinEvents.length > 1
+          ? `+${burstAdded}${latest.isDrift ? ' DRIFT' : ''}`
+          : getCoinPopupText(latest);
+      this.coinPopup = {
+        id: this.coinPopupSeq++,
+        amount: burstAdded,
+        label,
+        isDrift: latest.isDrift,
+        isApex: coinEvents.some((c) => c.isApex),
+        streak: latest.streak,
+      };
+      this.coinPopupTimer = 1.05;
+      this.emitHud(true);
     }
 
     this.stepParticles(dt);
@@ -1663,6 +1975,16 @@ export class ApexDropEngine {
 
     this.trackRecords[this.trackId] = updated;
     saveTrackRecord(this.trackId, updated);
+
+    // Award guarded finish purse ONCE (prevents double-count on pause/context recovery/re-renders)
+    const standings = this.computeStandings();
+    const playerPos = standings.find((r) => r.isPlayer)?.position ?? 1;
+    const isPb = this.newRaceRecord || this.newLapRecord;
+    const purse = awardFinishPurse(this.coinRun, this.mode, playerPos, isPb);
+    if (purse && purse.totalPurse > 0) {
+      this.walletCoins = addCoins(purse.totalPurse);
+      this.audio.playFinishPurse(purse.totalPurse);
+    }
     this.emitHud(true);
   }
 
@@ -1754,6 +2076,9 @@ export class ApexDropEngine {
         this.ghostRig.flameRight.visible = this.ghostState.boosting;
       }
     }
+
+    // Animate floating coins & grounded tarmac shadow rings without React re-renders
+    this.updateCoinMeshes();
 
     if (this.renderer) {
       this.renderer.render(this.scene, this.camera);
@@ -1926,6 +2251,16 @@ export class ApexDropEngine {
       previousBestRaceTime: this.previousBestRaceTime,
       previousBestLapTime: this.previousBestLapTime,
       previousBestSectorSplits: this.previousBestSectorSplits,
+      walletCoins: this.walletCoins,
+      runCoins: this.coinRun.trackCoins + this.coinRun.driftBonusCoins + this.coinRun.finishPurse,
+      trackCoins: this.coinRun.trackCoins,
+      driftBonusCoins: this.coinRun.driftBonusCoins,
+      finishPurse: this.coinRun.finishPurse,
+      finishPurseBase: this.coinRun.finishPurseBase,
+      finishPursePbBonus: this.coinRun.finishPursePbBonus,
+      coinStreak: this.coinRun.streak,
+      coinStreakActive: this.coinRun.streakTimer > 0 && this.coinRun.streak >= 2,
+      coinPopup: this.coinPopup,
       standings,
       minimapCars,
       trackRecords: { ...this.trackRecords },
@@ -1957,6 +2292,7 @@ export class ApexDropEngine {
     this.audio.dispose();
 
     this.clearCarMeshes();
+    this.disposeCoinMeshes();
     if (this.builtTrack) {
       this.scene.remove(this.builtTrack.group);
       this.builtTrack.dispose();
