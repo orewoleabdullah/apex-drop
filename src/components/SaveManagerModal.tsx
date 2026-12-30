@@ -16,6 +16,7 @@ import {
   type ParsedBackupResult,
   type SaveBackupPayload,
 } from '../game/storage';
+import { TOTAL_LEVEL_COUNT, TOTAL_MAX_STARS } from '../game/levels';
 import { TRACKS } from '../game/tracks';
 import type { GraphicsQuality, HudSnapshot } from '../game/types';
 import { BrandMark } from './BrandMark';
@@ -77,7 +78,7 @@ export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
     setShowPasteBox(false);
     const levelSummary =
       result.hasLevelProgressField && result.levelProgress
-        ? `, and level progress (Lv ${result.levelProgress.unlockedLevel}/9, ${getTotalEarnedStars(result.levelProgress)}/27 ★)`
+        ? `, and level progress (Lv ${result.levelProgress.unlockedLevel}/${TOTAL_LEVEL_COUNT}, ${getTotalEarnedStars(result.levelProgress)}/${TOTAL_MAX_STARS} ★)`
         : ' (levels unchanged — legacy backup)';
     setFeedback({
       kind: 'success',
@@ -192,9 +193,9 @@ export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
                 className="inline-flex items-center gap-1 rounded-full bg-[#1E4ED8]/12 px-2.5 py-0.5 text-[10px] font-extrabold text-[#173AA8]"
                 data-testid="save-manager-level-badge"
               >
-                <span className="font-mono-tab">Lv {hud.levelProgress.unlockedLevel}/9</span>
+                <span className="font-mono-tab">Lv {hud.levelProgress.unlockedLevel}/{TOTAL_LEVEL_COUNT}</span>
                 <span>·</span>
-                <span className="font-mono-tab">{getTotalEarnedStars(hud.levelProgress)}/27</span>
+                <span className="font-mono-tab">{getTotalEarnedStars(hud.levelProgress)}/{TOTAL_MAX_STARS}</span>
                 <EnamelStar filled size={11} />
               </span>
               <span
@@ -396,7 +397,7 @@ export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
                     className="h-3.5 w-3.5 rounded accent-[#E6392E]"
                   />
                   <span>
-                    Also reset level progress (Lv {hud.levelProgress.unlockedLevel}/9, {getTotalEarnedStars(hud.levelProgress)}/27 ★)
+                    Also reset level progress (Lv {hud.levelProgress.unlockedLevel}/{TOTAL_LEVEL_COUNT}, {getTotalEarnedStars(hud.levelProgress)}/{TOTAL_MAX_STARS} ★)
                   </span>
                 </label>
               </div>

@@ -5,11 +5,12 @@
  */
 import { awaitFontsReady } from './assets';
 import { LOGO_BADGE_SVG } from './logo';
+import { getModeBadgeLabel } from '../game/levels';
 import { getLiveryById } from '../game/liveries';
 import { formatDelta, formatTime } from '../game/storage';
 import { getTrackVariant, toMinimapPoint } from '../game/tracks';
 import { TOKENS, TRACK_SWATCHES } from '../theme/tokens';
-import type { HudSnapshot, TrackId } from '../game/types';
+import type { HudSnapshot, LevelMode, TrackId, TrackLayoutTag } from '../game/types';
 
 export type LapCardFormat = 'card' | 'story';
 
@@ -50,6 +51,9 @@ export interface LapCardData {
   shareHost: string;
   levelId?: number;
   isReversed?: boolean;
+  isMirrored?: boolean;
+  layoutTag?: TrackLayoutTag;
+  levelMode?: LevelMode;
   starsEarned?: 0 | 1 | 2 | 3;
 }
 
@@ -78,12 +82,26 @@ const TRACK_BAND_PALETTES: Record<TrackId, LapCardPalette> = {
     skyTint: TRACK_SWATCHES.alpine.skyHorizon,
     accent: TOKENS.cobalt,
   },
+  'jade-terrace': {
+    bandPrimary: '#356E52',
+    bandSecondary: '#D8D3C2',
+    skyTint: TRACK_SWATCHES['jade-terrace'].skyHorizon,
+    accent: TOKENS.vermilion,
+  },
+  'saffron-docks': {
+    bandPrimary: '#1E5A8A',
+    bandSecondary: '#E5DEC9',
+    skyTint: TRACK_SWATCHES['saffron-docks'].skyHorizon,
+    accent: TOKENS.gold,
+  },
 };
 
 const TRACK_CODES: Record<TrackId, string> = {
   sunburst: 'SC-01',
   tangerine: 'TH-02',
   alpine: 'AS-03',
+  'jade-terrace': 'JT-04',
+  'saffron-docks': 'SD-05',
 };
 
 const MONTHS_SHORT = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -170,7 +188,7 @@ export function buildLapCardFilename(data: LapCardData, format: LapCardFormat): 
 }
 
 export function buildLapCardDataFromHud(hud: HudSnapshot, driverTag = ''): LapCardData {
-  const track = getTrackVariant(hud.trackId, hud.isReversed);
+  const track = getTrackVariant(hud.trackId, { reversed: hud.isReversed, mirrored: hud.isMirrored });
   const playerRow = hud.standings.find((r) => r.isPlayer);
   const livery = playerRow?.livery ?? getLiveryById(hud.selectedLiveryId);
   const isTimeTrial = hud.mode === 'timetrial';
@@ -234,6 +252,9 @@ export function buildLapCardDataFromHud(hud: HudSnapshot, driverTag = ''): LapCa
     shareHost: resolveShareHost(),
     levelId: hud.mode === 'levels' && hud.activeLevelId ? hud.activeLevelId : undefined,
     isReversed: hud.isReversed || undefined,
+    isMirrored: hud.isMirrored || undefined,
+    layoutTag: hud.layoutTag !== 'FWD' ? hud.layoutTag : undefined,
+    levelMode: hud.mode === 'levels' && hud.levelMode ? hud.levelMode : undefined,
     starsEarned: hud.mode === 'levels' ? hud.levelStarsEarned : undefined,
   };
 }
@@ -516,7 +537,10 @@ function drawCircuitPlate(
   h: number,
   carScale = 1.0
 ): void {
-  const track = getTrackVariant(data.trackId, Boolean(data.isReversed));
+  const track = getTrackVariant(data.trackId, {
+    reversed: Boolean(data.isReversed),
+    mirrored: Boolean(data.isMirrored),
+  });
 
   ctx.save();
   // Recessed sand plate container
@@ -977,7 +1001,19 @@ function renderCardLayout(
   drawCropTicks(ctx, W, H, 22, 14);
 
   // Header
-  const levelTag = data.levelId ? `LV ${String(data.levelId).padStart(2, '0')}${data.isReversed ? ' REV' : ''}` : null;
+  const variantSuffix =
+    data.layoutTag && data.layoutTag !== 'FWD'
+      ? ` ${data.layoutTag}`
+      : data.isReversed
+      ? ' REV'
+      : '';
+  const modeSuffix =
+    data.levelMode && data.levelMode !== 'race'
+      ? ` · ${getModeBadgeLabel(data.levelMode)}`
+      : '';
+  const levelTag = data.levelId
+    ? `LV ${String(data.levelId).padStart(2, '0')}${variantSuffix}${modeSuffix}`
+    : null;
   drawBrandHeader(
     ctx,
     logoImg,
@@ -1154,7 +1190,19 @@ function renderStoryLayout(
   drawCropTicks(ctx, W, H, 30, 20);
 
   // Header
-  const levelTag = data.levelId ? `LV ${String(data.levelId).padStart(2, '0')}${data.isReversed ? ' REV' : ''}` : null;
+  const variantSuffix =
+    data.layoutTag && data.layoutTag !== 'FWD'
+      ? ` ${data.layoutTag}`
+      : data.isReversed
+      ? ' REV'
+      : '';
+  const modeSuffix =
+    data.levelMode && data.levelMode !== 'race'
+      ? ` · ${getModeBadgeLabel(data.levelMode)}`
+      : '';
+  const levelTag = data.levelId
+    ? `LV ${String(data.levelId).padStart(2, '0')}${variantSuffix}${modeSuffix}`
+    : null;
   drawBrandHeader(
     ctx,
     logoImg,

@@ -570,6 +570,93 @@ export class ProceduralAudio {
     }
   }
 
+  playEliminationDrop(): void {
+    try {
+      if (!this.ctx || !this.masterGain || this.muted || this.ctx.state === 'suspended') return;
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(320, t);
+      osc.frequency.exponentialRampToValueAtTime(72, t + 0.36);
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(980, t);
+      filter.frequency.exponentialRampToValueAtTime(220, t + 0.36);
+
+      gain.gain.setValueAtTime(0.16, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.44);
+
+      const thud = this.ctx.createOscillator();
+      const thudGain = this.ctx.createGain();
+      thud.type = 'triangle';
+      thud.frequency.setValueAtTime(140, t + 0.04);
+      thud.frequency.exponentialRampToValueAtTime(52, t + 0.24);
+      thudGain.gain.setValueAtTime(0.18, t + 0.04);
+      thudGain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+      thud.connect(thudGain);
+      thudGain.connect(this.masterGain);
+      thud.start(t + 0.04);
+      thud.stop(t + 0.3);
+    } catch {
+      // Ignore
+    }
+  }
+
+  playBossIntroPing(): void {
+    try {
+      if (!this.ctx || !this.masterGain || this.muted || this.ctx.state === 'suspended') return;
+      const t = this.ctx.currentTime;
+      const notes = [440, 554.37, 880];
+      notes.forEach((freq, i) => {
+        if (!this.ctx || !this.masterGain) return;
+        const start = t + i * 0.095;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.14, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.28);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(start);
+        osc.stop(start + 0.31);
+      });
+    } catch {
+      // Ignore
+    }
+  }
+
+  playTierCrownFanfare(): void {
+    try {
+      if (!this.ctx || !this.masterGain || this.muted || this.ctx.state === 'suspended') return;
+      const t = this.ctx.currentTime + 0.65;
+      const notes = [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.51];
+      notes.forEach((freq, i) => {
+        if (!this.ctx || !this.masterGain) return;
+        const start = t + i * 0.07;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = i % 2 === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.13, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.52);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(start);
+        osc.stop(start + 0.56);
+      });
+    } catch {
+      // Ignore
+    }
+  }
+
   dispose(): void {
     try {
       this.ctx?.close();

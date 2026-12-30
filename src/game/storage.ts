@@ -1,7 +1,7 @@
 import type { CameraMode, GraphicsQuality, LevelProgressState, LevelRecord, SavedTrackRecord, TrackId } from './types';
 
 const STORAGE_PREFIX = 'apex_drop_3d_v1_';
-const TRACK_IDS: readonly TrackId[] = ['sunburst', 'tangerine', 'alpine'];
+const TRACK_IDS: readonly TrackId[] = ['sunburst', 'tangerine', 'alpine', 'jade-terrace', 'saffron-docks'];
 
 // Graceful in-memory fallback when localStorage is blocked (strict incognito / sandboxed portal iframes)
 const memoryFallback = new Map<string, string>();
@@ -142,16 +142,20 @@ export function loadAllTrackRecords(): Record<TrackId, SavedTrackRecord> {
     sunburst: loadTrackRecord('sunburst'),
     tangerine: loadTrackRecord('tangerine'),
     alpine: loadTrackRecord('alpine'),
+    'jade-terrace': loadTrackRecord('jade-terrace'),
+    'saffron-docks': loadTrackRecord('saffron-docks'),
   };
 }
 
 const LEVEL_PROGRESS_KEY = STORAGE_PREFIX + 'level_progress';
-const TOTAL_LEVEL_COUNT = 9;
+const TOTAL_LEVEL_COUNT = 30;
+const MAX_TIER_MASK = 31; // 5 tiers -> bits 0..4
 
 export function createDefaultLevelProgress(): LevelProgressState {
   return {
     unlockedLevel: 1,
     levels: {},
+    claimedTierMask: 0,
   };
 }
 
@@ -211,9 +215,22 @@ export function sanitizeLevelProgress(raw: unknown): LevelProgressState | null {
       levelsOut[id] = cleanRec;
     }
   }
+  let claimedTierMask = 0;
+  if (obj.claimedTierMask !== undefined) {
+    if (
+      typeof obj.claimedTierMask !== 'number' ||
+      !Number.isInteger(obj.claimedTierMask) ||
+      obj.claimedTierMask < 0 ||
+      obj.claimedTierMask > MAX_TIER_MASK
+    ) {
+      return null;
+    }
+    claimedTierMask = obj.claimedTierMask;
+  }
   return {
     unlockedLevel: ul,
     levels: levelsOut,
+    claimedTierMask,
   };
 }
 
@@ -258,6 +275,8 @@ export function clearAllTrackRecords(options?: {
     sunburst: cloneEmptyRecord(),
     tangerine: cloneEmptyRecord(),
     alpine: cloneEmptyRecord(),
+    'jade-terrace': cloneEmptyRecord(),
+    'saffron-docks': cloneEmptyRecord(),
   };
 }
 
@@ -383,36 +402,25 @@ export function createSaveBackup(
   walletCoins: number = getWalletCoins(),
   levelProgress: LevelProgressState = loadLevelProgress()
 ): SaveBackupPayload {
+  const outRecords = {} as SaveBackupPayload['records'];
+  const outGhosts = {} as SaveBackupPayload['ghosts'];
+  for (const id of TRACK_IDS) {
+    const rec = records[id] ?? cloneEmptyRecord();
+    outRecords[id] = {
+      bestRaceTime: rec.bestRaceTime,
+      bestLapTime: rec.bestLapTime,
+      bestSectorSplits: rec.bestSectorSplits.slice(),
+      ghostLiveryId: rec.ghostLiveryId,
+    };
+    outGhosts[id] = rec.ghostFrames.slice(0, 1200);
+  }
   return {
     version: 1,
     exportedAt: new Date().toISOString(),
     walletCoins: sanitizeWalletCoins(walletCoins),
     levelProgress: sanitizeLevelProgress(levelProgress) ?? createDefaultLevelProgress(),
-    records: {
-      sunburst: {
-        bestRaceTime: records.sunburst.bestRaceTime,
-        bestLapTime: records.sunburst.bestLapTime,
-        bestSectorSplits: records.sunburst.bestSectorSplits.slice(),
-        ghostLiveryId: records.sunburst.ghostLiveryId,
-      },
-      tangerine: {
-        bestRaceTime: records.tangerine.bestRaceTime,
-        bestLapTime: records.tangerine.bestLapTime,
-        bestSectorSplits: records.tangerine.bestSectorSplits.slice(),
-        ghostLiveryId: records.tangerine.ghostLiveryId,
-      },
-      alpine: {
-        bestRaceTime: records.alpine.bestRaceTime,
-        bestLapTime: records.alpine.bestLapTime,
-        bestSectorSplits: records.alpine.bestSectorSplits.slice(),
-        ghostLiveryId: records.alpine.ghostLiveryId,
-      },
-    },
-    ghosts: {
-      sunburst: records.sunburst.ghostFrames.slice(0, 1200),
-      tangerine: records.tangerine.ghostFrames.slice(0, 1200),
-      alpine: records.alpine.ghostFrames.slice(0, 1200),
-    },
+    records: outRecords,
+    ghosts: outGhosts,
     settings: { ...settings },
   };
 }
@@ -489,6 +497,8 @@ export function validateAndParseBackup(rawJson: string): ParsedBackupResult | Pa
     sunburst: cloneEmptyRecord(),
     tangerine: cloneEmptyRecord(),
     alpine: cloneEmptyRecord(),
+    'jade-terrace': cloneEmptyRecord(),
+    'saffron-docks': cloneEmptyRecord(),
   };
 
   let importedTrackCount = 0;

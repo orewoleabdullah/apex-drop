@@ -9,6 +9,7 @@ import {
 import { BrandMark } from './BrandMark';
 import { CoinIcon } from './CoinIcon';
 import { EnamelStar } from './LevelSelect';
+import { TOTAL_LEVEL_COUNT } from '../game/levels';
 import { formatTime } from '../game/storage';
 import type { HudSnapshot } from '../game/types';
 
@@ -69,9 +70,17 @@ export const FinishModal: React.FC<FinishModalProps> = ({
                     ? `Championship · LV ${String(hud.activeLevelId ?? hud.selectedLevelId).padStart(2, '0')}`
                     : `Official Timing Slip · ${hud.mode === 'timetrial' ? 'Time Trial' : 'Grand Prix'}`}
                 </span>
-                {hud.isReversed && (
-                  <span className="rounded bg-[#E6392E] px-1.5 py-0.5 font-display text-[9px] font-extrabold leading-none text-[#FAF6EE]">
-                    REV
+                {hud.layoutTag !== 'FWD' && (
+                  <span
+                    className={`rounded px-1.5 py-0.5 font-display text-[9px] font-extrabold leading-none text-[#FAF6EE] ${
+                      hud.layoutTag === 'M-REV'
+                        ? 'bg-[#9B1C2E]'
+                        : hud.layoutTag === 'MIR'
+                        ? 'bg-[#1E4ED8]'
+                        : 'bg-[#E6392E]'
+                    }`}
+                  >
+                    {hud.layoutTag}
                   </span>
                 )}
               </div>
@@ -85,9 +94,11 @@ export const FinishModal: React.FC<FinishModalProps> = ({
                 }`}
               >
                 {hud.mode === 'levels'
-                  ? hud.levelPassed
+                  ? hud.playerEliminated
+                    ? 'ELIMINATED'
+                    : hud.levelPassed
                     ? 'LEVEL CLEARED'
-                    : 'RACE FAILED — TRY AGAIN'
+                    : 'TRY AGAIN'
                   : hud.mode === 'timetrial'
                   ? 'FINISH'
                   : `${ordinal(hud.position)} PLACE`}
@@ -187,10 +198,15 @@ export const FinishModal: React.FC<FinishModalProps> = ({
                   className="h-3 w-3 shrink-0 rounded-full border border-[#171A21]/20"
                   style={{ backgroundColor: row.livery.body }}
                 />
-                <span className="text-xs font-bold whitespace-nowrap">{row.name}</span>
+                <span className="text-xs font-bold whitespace-nowrap">
+                  {row.name}
+                  {row.isBoss ? ' ★' : ''}
+                </span>
                 <span className="timing-leader h-2 flex-1" aria-hidden="true" />
                 <span className="font-mono-tab text-xs font-bold whitespace-nowrap">
-                  {row.finished
+                  {row.eliminated
+                    ? 'OUT'
+                    : row.finished
                     ? formatTime(row.finishTime)
                     : row.position === 1
                     ? 'LEADER'
@@ -260,6 +276,13 @@ export const FinishModal: React.FC<FinishModalProps> = ({
                 <span className="font-mono-tab font-bold text-[#C99600]">+{hud.levelStarBounty}</span>
               </div>
             )}
+            {hud.levelTierCrownBounty > 0 && (
+              <div className="flex items-center gap-2 text-[#171A21]">
+                <span className="font-extrabold whitespace-nowrap">Tier Crown Bounty</span>
+                <span className="timing-leader h-2 flex-1" aria-hidden="true" />
+                <span className="font-mono-tab font-extrabold text-[#B87700]">+{hud.levelTierCrownBounty}</span>
+              </div>
+            )}
             <div className="mt-1.5 flex items-center gap-2 border-t border-dashed border-[#171A21]/18 pt-1.5 font-extrabold text-[#171A21]">
               <span className="font-display text-xs uppercase whitespace-nowrap">Run Total</span>
               <span className="timing-leader h-2 flex-1" aria-hidden="true" />
@@ -304,7 +327,7 @@ export const FinishModal: React.FC<FinishModalProps> = ({
         )}
 
         <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-          {hud.mode === 'levels' && hud.levelPassed && (hud.activeLevelId ?? 0) < 9 ? (
+          {hud.mode === 'levels' && hud.levelPassed && (hud.activeLevelId ?? 0) < TOTAL_LEVEL_COUNT ? (
             <>
               <button
                 type="button"

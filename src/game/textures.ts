@@ -315,7 +315,14 @@ export function createTrackTextures(
     all.push(t);
     return t;
   };
-  const rand = seededNoise(trackId === 'sunburst' ? 11 : trackId === 'tangerine' ? 23 : 37);
+  const seedMap: Record<string, number> = {
+    sunburst: 11,
+    tangerine: 23,
+    alpine: 37,
+    'jade-terrace': 53,
+    'saffron-docks': 71,
+  };
+  const rand = seededNoise(seedMap[trackId] ?? 37);
 
   // 1. Tactile micro-stipple tarmac aggregate + dark rubber racing grooves + crisp white shoulders
   const [ac, actx] = makeCanvas(512, 512);
@@ -403,6 +410,47 @@ export function createTrackTextures(
       tctx.fillRect(0, y, 512, 16 + rand() * 14);
     }
     tctx.globalAlpha = 1;
+  } else if (trackId === 'jade-terrace') {
+    // Terraced bamboo-highland contours & subtle rice-terrace tonal stripes
+    for (let y = 0; y < 512; y += 64) {
+      tctx.globalAlpha = 0.22;
+      tctx.fillRect(0, y, 512, 30);
+    }
+    tctx.globalAlpha = 0.14;
+    tctx.strokeStyle = '#EDE3D0';
+    tctx.lineWidth = 3;
+    for (let y = 32; y < 512; y += 64) {
+      tctx.beginPath();
+      tctx.moveTo(0, y);
+      tctx.lineTo(512, y);
+      tctx.stroke();
+    }
+    tctx.globalAlpha = 1;
+  } else if (trackId === 'saffron-docks') {
+    // Warm sunlit concrete pier expansion slabs + subtle weathered seams
+    tctx.globalAlpha = 0.35;
+    for (let x = 0; x < 512; x += 128) {
+      for (let y = 0; y < 512; y += 128) {
+        if (((x / 128) + (y / 128)) % 2 === 0) {
+          tctx.fillRect(x, y, 128, 128);
+        }
+      }
+    }
+    tctx.globalAlpha = 1;
+    tctx.strokeStyle = 'rgba(23,26,33,0.12)';
+    tctx.lineWidth = 2;
+    for (let x = 0; x <= 512; x += 128) {
+      tctx.beginPath();
+      tctx.moveTo(x, 0);
+      tctx.lineTo(x, 512);
+      tctx.stroke();
+    }
+    for (let y = 0; y <= 512; y += 128) {
+      tctx.beginPath();
+      tctx.moveTo(0, y);
+      tctx.lineTo(512, y);
+      tctx.stroke();
+    }
   } else {
     for (let i = 0; i < 28; i++) {
       tctx.globalAlpha = 0.16 + rand() * 0.18;

@@ -234,13 +234,21 @@ export function buildTrackScene(
       }
       const dist = Math.sqrt(minDistSq);
       const flatR = 32;
-      if (dist > flatR) {
+      if (track.id === 'saffron-docks') {
+        // Crisp flat concrete container pier apron
+        y = -0.25;
+      } else if (dist > flatR) {
         const hillBlend = Math.min(1, (dist - flatR) / 95);
         const wave =
           Math.sin(px * 0.017) * Math.cos(pz * 0.015) * 9.5 +
           Math.sin((px + pz) * 0.009) * 6.0;
-        const rise = Math.max(0, wave + (track.id === 'alpine' ? 5 : 2));
-        y = -0.25 + rise * hillBlend * (track.id === 'tangerine' ? 1.15 : 0.85);
+        const rise = Math.max(
+          0,
+          wave + (track.id === 'alpine' ? 5 : track.id === 'jade-terrace' ? 4 : 2)
+        );
+        const scale =
+          track.id === 'tangerine' ? 1.15 : track.id === 'jade-terrace' ? 0.92 : 0.85;
+        y = -0.25 + rise * hillBlend * scale;
       }
     }
     tPos.setY(i, y);
@@ -258,25 +266,56 @@ export function buildTrackScene(
   terrainMesh.receiveShadow = true;
   group.add(terrainMesh);
 
-  // Coastal bay water plane + sandy beach strip for Sunburst
+  // Coastal bay water plane + sandy beach strip (Sunburst) or concrete seawall quay edge (Saffron Docks)
   let waterMesh: THREE.Mesh | null = null;
   if (track.waterLevel !== null && track.waterMinZ !== undefined && textures.waterMap) {
-    const sandGeom = regGeom(new THREE.PlaneGeometry(980, 34));
-    sandGeom.rotateX(-Math.PI / 2);
-    const sandMat = regMat(
-      new THREE.MeshStandardMaterial({
-        color: 0xebd7ae,
-        roughness: 0.95,
-        metalness: 0.0,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-        polygonOffsetUnits: -1,
-      })
-    );
-    const sand = new THREE.Mesh(sandGeom, sandMat);
-    sand.position.set(0, -0.22, track.waterMinZ - 8);
-    sand.receiveShadow = true;
-    group.add(sand);
+    if (track.id === 'saffron-docks') {
+      const quayGeom = regGeom(new THREE.BoxGeometry(980, 2.2, 8.5));
+      const quayMat = regMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xc2b9a9,
+          roughness: 0.92,
+          metalness: 0.04,
+        })
+      );
+      const quay = new THREE.Mesh(quayGeom, quayMat);
+      quay.position.set(0, -1.15, track.waterMinZ - 2.2);
+      quay.receiveShadow = true;
+      group.add(quay);
+
+      const stripeGeom = regGeom(new THREE.PlaneGeometry(980, 1.35));
+      stripeGeom.rotateX(-Math.PI / 2);
+      const stripeMat = regMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xf2b705,
+          roughness: 0.72,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        })
+      );
+      const safetyStripe = new THREE.Mesh(stripeGeom, stripeMat);
+      safetyStripe.position.set(0, -0.02, track.waterMinZ - 1.4);
+      safetyStripe.receiveShadow = true;
+      group.add(safetyStripe);
+    } else {
+      const sandGeom = regGeom(new THREE.PlaneGeometry(980, 34));
+      sandGeom.rotateX(-Math.PI / 2);
+      const sandMat = regMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xebd7ae,
+          roughness: 0.95,
+          metalness: 0.0,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        })
+      );
+      const sand = new THREE.Mesh(sandGeom, sandMat);
+      sand.position.set(0, -0.22, track.waterMinZ - 8);
+      sand.receiveShadow = true;
+      group.add(sand);
+    }
 
     const waterGeom = regGeom(new THREE.PlaneGeometry(1100, 520));
     waterGeom.rotateX(-Math.PI / 2);
@@ -1079,6 +1118,161 @@ export function buildTrackScene(
         driftSpeed: 1.6 + (idx % 3) * 0.7,
       });
     });
+  }
+
+  // Jade Terrace: minimalist vermilion torii garden gate accents (outside barriers)
+  const toriis = byKind.get('torii') ?? [];
+  if (toriis.length > 0) {
+    const postG = regGeom(new THREE.CylinderGeometry(0.28, 0.34, 6.8, 8));
+    const baseG = regGeom(new THREE.CylinderGeometry(0.46, 0.54, 0.9, 8));
+    const topBeamG = regGeom(new THREE.BoxGeometry(8.6, 0.65, 0.92));
+    const capBeamG = regGeom(new THREE.BoxGeometry(9.2, 0.28, 1.08));
+    const midBeamG = regGeom(new THREE.BoxGeometry(7.2, 0.42, 0.48));
+    const vermMat = regMat(new THREE.MeshStandardMaterial({ color: 0xe6392e, roughness: 0.44, metalness: 0.06 }));
+    const inkMat = regMat(new THREE.MeshStandardMaterial({ color: 0x171a21, roughness: 0.68, metalness: 0.16 }));
+    for (const p of toriis) {
+      const tg = new THREE.Group();
+      tg.position.set(p.x, p.yOffset, p.z);
+      tg.rotation.y = p.rotation;
+      for (const sx of [-2.6, 2.6]) {
+        const stone = new THREE.Mesh(baseG, inkMat);
+        stone.position.set(sx, 0.45, 0);
+        tg.add(stone);
+        const post = new THREE.Mesh(postG, vermMat);
+        post.position.set(sx, 3.8, 0);
+        post.castShadow = true;
+        tg.add(post);
+      }
+      const mid = new THREE.Mesh(midBeamG, vermMat);
+      mid.position.set(0, 5.4, 0);
+      tg.add(mid);
+      const top = new THREE.Mesh(topBeamG, vermMat);
+      top.position.set(0, 7.1, 0);
+      top.castShadow = true;
+      tg.add(top);
+      const cap = new THREE.Mesh(capBeamG, inkMat);
+      cap.position.set(0, 7.52, 0);
+      tg.add(cap);
+      tg.scale.setScalar(p.scale);
+      group.add(tg);
+    }
+  }
+
+  // Jade Terrace: bamboo culm clusters with leafy canopy crowns
+  const bamboos = byKind.get('bamboo') ?? [];
+  if (bamboos.length > 0) {
+    const culmG = new THREE.CylinderGeometry(0.16, 0.22, 6.2, 6);
+    makeInstanced(
+      bamboos,
+      culmG,
+      new THREE.MeshStandardMaterial({ color: 0x6ca86a, roughness: 0.65 }),
+      true,
+      3.1,
+      false
+    );
+    const leafA = new THREE.DodecahedronGeometry(1.85, 0);
+    leafA.scale(1.15, 0.72, 1.15);
+    makeInstanced(
+      bamboos,
+      leafA,
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }),
+      true,
+      6.1,
+      true
+    );
+    const leafB = new THREE.DodecahedronGeometry(1.25, 0);
+    leafB.scale(1.2, 0.68, 1.2);
+    makeInstanced(
+      bamboos,
+      leafB,
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.86 }),
+      false,
+      7.2,
+      true
+    );
+  }
+
+  // Jade Terrace: cream limestone terraced retaining walls
+  const terraceWalls = byKind.get('terraceWall') ?? [];
+  if (terraceWalls.length > 0) {
+    makeInstanced(
+      terraceWalls,
+      new THREE.BoxGeometry(2.6, 2.2, 14.5),
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92 }),
+      true,
+      1.1,
+      true
+    );
+    makeInstanced(
+      terraceWalls,
+      new THREE.BoxGeometry(3.0, 0.42, 14.9),
+      new THREE.MeshStandardMaterial({ color: 0xd7cbb5, roughness: 0.84 }),
+      false,
+      2.35,
+      false
+    );
+  }
+
+  // Saffron Docks: matte shipping container blocks (ground + optional stacked upper unit)
+  const containers = byKind.get('container') ?? [];
+  if (containers.length > 0) {
+    makeInstanced(
+      containers,
+      new THREE.BoxGeometry(5.6, 4.4, 12.6),
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78, metalness: 0.14 }),
+      true,
+      2.2,
+      true
+    );
+    makeInstanced(
+      containers,
+      new THREE.BoxGeometry(5.78, 0.28, 12.78),
+      new THREE.MeshStandardMaterial({ color: 0x171a21, roughness: 0.72, metalness: 0.28 }),
+      false,
+      4.45,
+      false
+    );
+    const stacked = containers.filter((c) => Boolean(c.accent));
+    if (stacked.length > 0) {
+      makeInstanced(
+        stacked,
+        new THREE.BoxGeometry(5.5, 4.2, 12.4),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.80, metalness: 0.14 }),
+        true,
+        6.55,
+        true,
+        true
+      );
+    }
+  }
+
+  // Saffron Docks: crisp saffron harbor mooring bollards
+  const harborBollards = byKind.get('harborBollard') ?? [];
+  if (harborBollards.length > 0) {
+    makeInstanced(
+      harborBollards,
+      new THREE.CylinderGeometry(0.42, 0.50, 0.32, 8),
+      new THREE.MeshStandardMaterial({ color: 0x171a21, roughness: 0.65, metalness: 0.45 }),
+      false,
+      0.16,
+      false
+    );
+    makeInstanced(
+      harborBollards,
+      new THREE.CylinderGeometry(0.28, 0.32, 1.05, 8),
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, metalness: 0.18 }),
+      true,
+      0.68,
+      true
+    );
+    makeInstanced(
+      harborBollards,
+      new THREE.CylinderGeometry(0.38, 0.32, 0.20, 8),
+      new THREE.MeshStandardMaterial({ color: 0x171a21, roughness: 0.62, metalness: 0.42 }),
+      false,
+      1.26,
+      false
+    );
   }
 
   return {

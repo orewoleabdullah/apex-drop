@@ -131,13 +131,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
       {/* Bottom frosted ceramic setup dock keeping center stage wide open */}
       <div className="flex flex-col items-center gap-2">
-        <div className="flex w-full max-w-[1040px] flex-col items-stretch gap-2.5 lg:flex-row lg:items-stretch lg:justify-center">
-          <div className="pointer-events-auto ceramic-card rounded-3xl p-2.5 sm:p-3.5 lg:flex-1">
+        <div className="flex w-full max-w-[1240px] flex-col items-stretch gap-2 md:flex-row md:items-stretch md:justify-center lg:gap-2.5">
+          <div className="pointer-events-auto ceramic-card min-w-0 rounded-3xl p-2 sm:p-2.5 md:flex-1 lg:p-3.5">
             {/* Row 1: Mode segmented pill + Camera pill + Graphics pill + Enamel paint chips */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#171A21]/10 pb-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-[#171A21]/10 pb-2 md:flex-nowrap lg:gap-2 lg:pb-2.5">
               {/* Mode switcher */}
               <div
-                className="ceramic-well inline-flex items-center rounded-full p-0.5"
+                className="ceramic-well inline-flex shrink-0 items-center rounded-full p-0.5"
                 role="group"
                 aria-label="Game mode"
               >
@@ -145,50 +145,50 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   type="button"
                   onClick={() => onSelectMode('levels')}
                   data-testid="mode-btn-levels"
-                  className={`flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold whitespace-nowrap shrink-0 transition-all ${
+                  className={`flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[10px] font-bold whitespace-nowrap shrink-0 transition-all lg:gap-1.5 lg:px-3 lg:py-1.5 lg:text-[11px] ${
                     hud.mode === 'levels'
                       ? 'bg-[#E6392E] text-[#FAF6EE] shadow-sm'
                       : 'text-[#5A6170] hover:text-[#171A21]'
                   }`}
                 >
-                  <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Trophy className="h-3 w-3 lg:h-3.5 lg:w-3.5" aria-hidden="true" />
                   LEVELS
                 </button>
                 <button
                   type="button"
                   onClick={() => onSelectMode('race')}
                   data-testid="mode-btn-race"
-                  className={`flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold whitespace-nowrap shrink-0 transition-all ${
+                  className={`flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[10px] font-bold whitespace-nowrap shrink-0 transition-all lg:gap-1.5 lg:px-3 lg:py-1.5 lg:text-[11px] ${
                     hud.mode === 'race'
                       ? 'bg-[#171A21] text-[#FAF6EE] shadow-sm'
                       : 'text-[#5A6170] hover:text-[#171A21]'
                   }`}
                 >
-                  <Flag className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Flag className="h-3 w-3 lg:h-3.5 lg:w-3.5" aria-hidden="true" />
                   Quick Race
                 </button>
                 <button
                   type="button"
                   onClick={() => onSelectMode('timetrial')}
                   data-testid="mode-btn-timetrial"
-                  className={`flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold whitespace-nowrap shrink-0 transition-all ${
+                  className={`flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[10px] font-bold whitespace-nowrap shrink-0 transition-all lg:gap-1.5 lg:px-3 lg:py-1.5 lg:text-[11px] ${
                     hud.mode === 'timetrial'
                       ? 'bg-[#171A21] text-[#FAF6EE] shadow-sm'
                       : 'text-[#5A6170] hover:text-[#171A21]'
                   }`}
                 >
-                  <Timer className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Timer className="h-3 w-3 lg:h-3.5 lg:w-3.5" aria-hidden="true" />
                   Time Trial
                 </button>
               </div>
 
               {/* Camera pill */}
               <div
-                className="ceramic-well inline-flex items-center gap-0.5 rounded-full p-0.5"
+                className="ceramic-well inline-flex shrink-0 items-center gap-0.5 rounded-full p-0.5"
                 role="group"
                 aria-label="Default camera mode"
               >
-                <Camera className="ml-2 mr-1 h-3.5 w-3.5 text-[#5A6170]" aria-hidden="true" />
+                <Camera className="ml-2 mr-1 hidden h-3.5 w-3.5 text-[#5A6170] lg:block" aria-hidden="true" />
                 {CAMERA_OPTIONS.map((cam) => {
                   const active = hud.cameraMode === cam.id;
                   return (
@@ -197,7 +197,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       type="button"
                       onClick={() => onSetCameraMode(cam.id)}
                       aria-pressed={active}
-                      className={`cursor-pointer rounded-full px-2.5 py-1 text-[10px] font-bold tracking-wide uppercase transition-all ${
+                      className={`cursor-pointer rounded-full px-2 py-1 text-[9.5px] font-bold tracking-wide uppercase transition-all lg:px-2.5 lg:text-[10px] ${
                         active
                           ? 'bg-[#1E4ED8] text-[#FAF6EE] shadow-sm'
                           : 'text-[#5A6170] hover:text-[#171A21]'
@@ -211,7 +211,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
               {/* Graphics HIGH/LOW pill */}
               <div
-                className="ceramic-well hidden items-center rounded-full p-0.5 sm:inline-flex"
+                className="ceramic-well hidden shrink-0 items-center rounded-full p-0.5 sm:inline-flex"
                 role="group"
                 aria-label="Graphics quality"
               >
@@ -223,7 +223,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       type="button"
                       onClick={() => onSetGraphicsQuality(q)}
                       aria-pressed={active}
-                      className={`cursor-pointer rounded-full px-2 py-1 text-[9px] font-extrabold uppercase transition-all ${
+                      className={`cursor-pointer rounded-full px-1.5 py-1 text-[9px] font-extrabold uppercase transition-all lg:px-2 ${
                         active ? 'bg-[#171A21] text-[#FAF6EE] shadow-sm' : 'text-[#5A6170] hover:text-[#171A21]'
                       }`}
                     >
@@ -234,11 +234,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </div>
 
               {/* Glossy circular enamel paint swatches */}
-              <div className="flex items-center gap-2" role="group" aria-label="Car paint">
-                <span className="hidden text-[10px] font-bold tracking-wider text-[#5A6170] uppercase md:inline">
+              <div className="flex shrink-0 items-center gap-1.5 lg:gap-2" role="group" aria-label="Car paint">
+                <span className="hidden text-[10px] font-bold tracking-wider text-[#5A6170] uppercase lg:inline">
                   Livery
                 </span>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1 lg:gap-1.5">
                   {PLAYER_LIVERIES.map((liv) => {
                     const selected = hud.selectedLiveryId === liv.id;
                     return (
@@ -249,7 +249,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                         title={liv.name}
                         aria-label={`Select ${liv.name} livery`}
                         aria-pressed={selected}
-                        className={`paint-swatch relative h-6 w-6 cursor-pointer rounded-full transition-transform sm:h-7 sm:w-7 ${
+                        className={`paint-swatch relative h-5 w-5 cursor-pointer rounded-full transition-transform lg:h-7 lg:w-7 ${
                           selected
                             ? 'scale-110 ring-2 ring-[#171A21] ring-offset-2 ring-offset-[#FAF6EE]'
                             : 'hover:scale-105'
@@ -267,15 +267,23 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </div>
             </div>
 
-            {/* Row 2: Championship Ladder (LEVELS) OR 3 Circuit cards */}
+            {/* Row 2: Championship Ladder (LEVELS) OR 5 Circuit cards (all unlocked in Free Play) */}
             {hud.mode === 'levels' ? (
               <LevelSelect
                 selectedLevelId={hud.selectedLevelId}
                 progress={hud.levelProgress}
                 onSelectLevel={onSelectLevel}
+                onQuickPlayLevel={(lvlId) => {
+                  onSelectLevel(lvlId);
+                  onStartRace();
+                }}
               />
             ) : (
-              <div className="mt-2.5 grid grid-cols-3 gap-2 sm:gap-2.5" role="group" aria-label="Select circuit">
+              <div
+                className="mt-2.5 flex gap-2 overflow-x-auto pb-1 sm:grid sm:grid-cols-5 sm:gap-2 sm:overflow-visible sm:pb-0"
+                role="group"
+                aria-label="Select circuit"
+              >
                 {TRACKS.map((track) => {
                   const selected = hud.trackId === track.id;
                   const rec = hud.trackRecords[track.id];
@@ -286,7 +294,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       type="button"
                       onClick={() => onSelectTrack(track.id)}
                       aria-pressed={selected}
-                      className={`group flex cursor-pointer flex-col justify-between rounded-2xl border p-2 text-left transition-all sm:p-2.5 ${
+                      data-testid={`track-card-${track.id}`}
+                      className={`group flex min-w-[126px] shrink-0 cursor-pointer flex-col justify-between rounded-2xl border p-2 text-left transition-all sm:min-w-0 sm:p-2 ${
                         selected
                           ? 'border-[#171A21]/30 bg-white shadow-[0_8px_20px_-8px_rgba(23,26,33,0.22),inset_0_1px_0_rgba(255,255,255,0.95)] ring-2 ring-[#E6392E]/85'
                           : 'border-[#171A21]/10 bg-[#ECE5D6]/65 hover:bg-white/85'
@@ -294,13 +303,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     >
                       <div className="flex items-start justify-between gap-1.5">
                         <div className="min-w-0">
-                          <div className="font-display truncate text-xs font-bold leading-tight text-[#171A21] sm:text-sm">
+                          <div className="font-display truncate text-xs font-bold leading-tight text-[#171A21] sm:text-[10.5px] xl:text-[12px]">
                             <span className="sm:hidden">{track.name.split(' ')[0]}</span>
                             <span className="hidden sm:inline">{track.name}</span>
                           </div>
-                          <div className="mt-0.5 truncate text-[9px] font-semibold text-[#5A6170] sm:text-[10px]">
-                            <span className="sm:hidden">{track.difficulty}</span>
-                            <span className="hidden sm:inline">
+                          <div className="mt-0.5 truncate text-[8.5px] font-semibold text-[#5A6170] xl:text-[9px]">
+                            <span className="lg:hidden">{track.difficulty}</span>
+                            <span className="hidden lg:inline">
                               {track.region} · {track.difficulty}
                             </span>
                           </div>
@@ -350,12 +359,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </div>
 
           {/* Sculpted Vermilion Lacquer primary CTA */}
-          <div className="pointer-events-auto flex lg:w-44">
+          <div className="pointer-events-auto flex md:w-32 lg:w-44">
             <button
               type="button"
               data-start="true"
               onClick={onStartRace}
-              className="enamel-cta flex w-full cursor-pointer items-center justify-center gap-2 rounded-3xl px-6 py-3 font-display text-2xl font-extrabold tracking-tight lg:flex-col lg:gap-1.5 lg:py-3.5"
+              className="enamel-cta flex w-full cursor-pointer items-center justify-center gap-2 rounded-3xl px-4 py-2.5 font-display text-xl font-extrabold tracking-tight md:flex-col md:gap-1.5 md:px-3 md:py-3 lg:px-6 lg:py-3.5 lg:text-2xl"
             >
               <Play className="h-6 w-6 fill-current lg:h-8 lg:w-8" aria-hidden="true" />
               <span>
@@ -370,7 +379,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </div>
 
         {/* Clean floating control legend pill */}
-        <p className="hidden rounded-full bg-[#171A21]/78 px-4 py-1 text-[11px] font-semibold tracking-wide text-[#FAF6EE]/95 backdrop-blur-md sm:block">
+        <p className="hidden rounded-full bg-[#171A21]/78 px-4 py-1 text-[11px] font-semibold tracking-wide text-[#FAF6EE]/95 backdrop-blur-md lg:block">
           WASD / Arrows Drive · Space Drift &amp; Boost · Shift Turbo · C Camera · R Restart · P Pause · M Mute{hud.fullscreenSupported ? ' · F Fullscreen' : ''}
         </p>
       </div>

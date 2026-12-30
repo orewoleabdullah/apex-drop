@@ -14,6 +14,7 @@ import { PauseModal } from './components/PauseModal';
 import { SaveManagerModal } from './components/SaveManagerModal';
 import { TitleScreen } from './components/TitleScreen';
 import { ApexDropEngine, type TouchInputState } from './game/engine';
+import { TOTAL_LEVEL_COUNT } from './game/levels';
 import type { ParsedBackupResult, SaveBackupPayload } from './game/storage';
 import type { CameraMode, GraphicsQuality, HudSnapshot, RaceMode, TrackId } from './game/types';
 
@@ -81,13 +82,19 @@ export default function App() {
     const levelParam = params.get('level');
     if (levelParam) {
       const parsedLevel = Number(levelParam);
-      if (Number.isInteger(parsedLevel) && parsedLevel >= 1 && parsedLevel <= 9) {
+      if (Number.isInteger(parsedLevel) && parsedLevel >= 1 && parsedLevel <= TOTAL_LEVEL_COUNT) {
         engine.selectMode('levels');
         engine.selectLevel(parsedLevel);
       }
     }
     const trackParam = params.get('track');
-    if (trackParam === 'sunburst' || trackParam === 'tangerine' || trackParam === 'alpine') {
+    if (
+      trackParam === 'sunburst' ||
+      trackParam === 'tangerine' ||
+      trackParam === 'alpine' ||
+      trackParam === 'jade-terrace' ||
+      trackParam === 'saffron-docks'
+    ) {
       engine.selectTrack(trackParam);
     }
     const camParam = params.get('cam');

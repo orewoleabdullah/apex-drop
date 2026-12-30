@@ -12,6 +12,7 @@ import {
 import { BrandMark } from './BrandMark';
 import { CoinIcon } from './CoinIcon';
 import type { TouchInputState } from '../game/engine';
+import { getModeBadgeLabel } from '../game/levels';
 import { formatDelta, formatTime } from '../game/storage';
 import { getTrackVariant, toMinimapPoint } from '../game/tracks';
 import { TOKENS, TRACK_SWATCHES } from '../theme/tokens';
@@ -78,8 +79,8 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 }) => {
   const activePointersRef = useRef<Partial<Record<keyof TouchInputState, number>>>({});
   const track = useMemo(
-    () => getTrackVariant(hud.trackId, hud.isReversed),
-    [hud.trackId, hud.isReversed]
+    () => getTrackVariant(hud.trackId, { reversed: hud.isReversed, mirrored: hud.isMirrored }),
+    [hud.trackId, hud.isReversed, hud.isMirrored]
   );
   const swatch = TRACK_SWATCHES[hud.trackId];
 
@@ -202,9 +203,22 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                   <span className="rounded-md bg-[#171A21] px-1.5 py-0.5 font-mono-tab text-[10px] font-extrabold leading-none text-[#FAF6EE] sm:text-[11px]">
                     LV {String(hud.activeLevelId).padStart(2, '0')}
                   </span>
-                  {hud.isReversed && (
-                    <span className="rounded-md bg-[#E6392E] px-1 py-0.5 font-display text-[9px] font-extrabold leading-none text-[#FAF6EE]">
-                      REV
+                  {hud.levelMode && hud.levelMode !== 'race' && (
+                    <span className="hidden rounded-md bg-[#1E4ED8] px-1 py-0.5 font-display text-[9px] font-extrabold leading-none text-[#FAF6EE] uppercase sm:inline">
+                      {getModeBadgeLabel(hud.levelMode)}
+                    </span>
+                  )}
+                  {hud.layoutTag !== 'FWD' && (
+                    <span
+                      className={`rounded-md px-1 py-0.5 font-display text-[9px] font-extrabold leading-none text-[#FAF6EE] ${
+                        hud.layoutTag === 'M-REV'
+                          ? 'bg-[#9B1C2E]'
+                          : hud.layoutTag === 'MIR'
+                          ? 'bg-[#1E4ED8]'
+                          : 'bg-[#E6392E]'
+                      }`}
+                    >
+                      {hud.layoutTag}
                     </span>
                   )}
                 </div>
@@ -312,16 +326,52 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
             </div>
           </div>
 
-          {hud.mode === 'levels' && hud.levelObjectiveLabel && (
-            <div
-              className={`rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold tracking-[0.1em] uppercase backdrop-blur-md shadow-xs ${
-                hud.levelOnPace
-                  ? 'border-[#157A52]/40 bg-[#1C9B68]/92 text-[#FAF6EE]'
-                  : 'border-[#B8271E]/40 bg-[#E6392E]/92 text-[#FAF6EE]'
-              }`}
-              data-testid="hud-level-goal"
-            >
-              GOAL: {hud.levelObjectiveLabel}
+          {hud.mode === 'levels' && (hud.levelObjectiveLabel || hud.bossName || hud.timeAttackDeltaSeconds !== null) && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {hud.levelObjectiveLabel && (
+                <div
+                  className={`rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold tracking-[0.1em] uppercase backdrop-blur-md shadow-xs ${
+                    hud.levelOnPace
+                      ? 'border-[#157A52]/40 bg-[#1C9B68]/92 text-[#FAF6EE]'
+                      : 'border-[#B8271E]/40 bg-[#E6392E]/92 text-[#FAF6EE]'
+                  }`}
+                  data-testid="hud-level-goal"
+                >
+                  GOAL: {hud.levelObjectiveLabel}
+                </div>
+              )}
+              {hud.levelMode === 'duel' && hud.bossName && hud.bossGapSeconds !== null && (
+                <div
+                  className={`rounded-full border px-2.5 py-0.5 font-mono-tab text-[10px] font-extrabold uppercase backdrop-blur-md shadow-xs ${
+                    hud.bossGapSeconds >= 0
+                      ? 'border-[#157A52]/40 bg-[#171A21]/90 text-[#1C9B68]'
+                      : 'border-[#B8271E]/40 bg-[#171A21]/90 text-[#F2B705]'
+                  }`}
+                  data-testid="hud-boss-gap"
+                >
+                  VS {hud.bossName}: {hud.bossGapSeconds >= 0 ? `+${hud.bossGapSeconds.toFixed(1)}s` : `${hud.bossGapSeconds.toFixed(1)}s`}
+                </div>
+              )}
+              {hud.levelMode === 'time-attack' && hud.timeAttackDeltaSeconds !== null && (
+                <div
+                  className={`rounded-full border px-2.5 py-0.5 font-mono-tab text-[10px] font-extrabold uppercase backdrop-blur-md shadow-xs ${
+                    hud.timeAttackDeltaSeconds <= 0
+                      ? 'border-[#157A52]/40 bg-[#1C9B68]/92 text-[#FAF6EE]'
+                      : 'border-[#B8271E]/40 bg-[#E6392E]/92 text-[#FAF6EE]'
+                  }`}
+                  data-testid="hud-time-attack-delta"
+                >
+                  PACE {hud.timeAttackDeltaSeconds <= 0 ? '-' : '+'}{Math.abs(hud.timeAttackDeltaSeconds).toFixed(2)}s
+                </div>
+              )}
+              {hud.eliminationLastDanger && (
+                <div
+                  className="animate-pulse rounded-full border border-[#B8271E] bg-[#E6392E] px-2.5 py-0.5 font-display text-[10px] font-extrabold tracking-wide text-[#FAF6EE] uppercase shadow-sm"
+                  data-testid="hud-elim-danger"
+                >
+                  DANGER: LAST
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -469,26 +519,41 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
               {hud.minimapCars.map((c) => {
                 const pt = toMinimapPoint(c.x, c.z);
                 const rotDeg = (-c.heading * 180) / Math.PI;
-                return c.isPlayer ? (
-                  <g key={c.id} transform={`translate(${pt.x}, ${pt.y}) rotate(${rotDeg})`}>
-                    <polygon
-                      points="0,-20 -13,13 0,7 13,13"
-                      fill={TOKENS.vermilion}
-                      stroke={TOKENS.ivory}
-                      strokeWidth="4"
-                      strokeLinejoin="round"
-                    />
-                  </g>
-                ) : (
+                if (c.isPlayer) {
+                  return (
+                    <g key={c.id} transform={`translate(${pt.x}, ${pt.y}) rotate(${rotDeg})`}>
+                      <polygon
+                        points="0,-20 -13,13 0,7 13,13"
+                        fill={TOKENS.vermilion}
+                        stroke={TOKENS.ivory}
+                        strokeWidth="4"
+                        strokeLinejoin="round"
+                      />
+                    </g>
+                  );
+                }
+                if (c.isBoss && !c.eliminated) {
+                  return (
+                    <g key={c.id} transform={`translate(${pt.x}, ${pt.y})`}>
+                      <polygon
+                        points="0,-16 14,0 0,16 -14,0"
+                        fill={TOKENS.gold}
+                        stroke={TOKENS.ink}
+                        strokeWidth="3.5"
+                      />
+                    </g>
+                  );
+                }
+                return (
                   <circle
                     key={c.id}
                     cx={pt.x}
                     cy={pt.y}
-                    r={c.isGhost ? 10 : 9}
+                    r={c.isGhost ? 10 : c.eliminated ? 6 : 9}
                     fill={c.color}
                     stroke={TOKENS.ivory}
                     strokeWidth="3"
-                    opacity={c.isGhost ? 0.72 : 1}
+                    opacity={c.eliminated ? 0.25 : c.isGhost ? 0.72 : 1}
                   />
                 );
               })}

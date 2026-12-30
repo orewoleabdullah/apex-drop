@@ -6,15 +6,21 @@ export type CameraMode = 'chase' | 'rally' | 'top';
 
 export type GraphicsQuality = 'high' | 'low';
 
-export type TrackId = 'sunburst' | 'tangerine' | 'alpine';
+export type TrackId = 'sunburst' | 'tangerine' | 'alpine' | 'jade-terrace' | 'saffron-docks';
 
 export type SurfaceType = 'asphalt' | 'kerb' | 'offroad' | 'boost';
 
 export type BoostTier = 0 | 1 | 2 | 3;
 
-export type LevelTierId = 'club' | 'grand-prix' | 'apex-master';
+export type LevelTierId = 'club' | 'pro' | 'grand-prix' | 'apex-master' | 'legend';
 
-export type LightingMoodId = 'morning' | 'afternoon' | 'alpenglow';
+export type LightingMoodId = 'morning' | 'noon' | 'afternoon' | 'alpenglow' | 'legend';
+
+export type LevelMode = 'race' | 'duel' | 'time-attack' | 'elimination' | 'endurance';
+
+export type LevelModifier = 'slick' | 'heavySlick' | 'cones' | 'boostRush';
+
+export type TrackLayoutTag = 'FWD' | 'REV' | 'MIR' | 'M-REV';
 
 export type SlickKind = 'wet' | 'dust';
 
@@ -62,8 +68,16 @@ export interface LevelRecord {
 }
 
 export interface LevelProgressState {
-  unlockedLevel: number; // integer 1..9
+  unlockedLevel: number; // integer 1..30
   levels: Record<number, LevelRecord>;
+  claimedTierMask?: number; // bitmask 0..31 for 5 tier crown bounties
+}
+
+export interface BossConfig {
+  id: string;
+  name: string;
+  title: string;
+  livery: CarLivery;
 }
 
 export interface LevelStarCriterion {
@@ -117,7 +131,12 @@ export interface SceneryProp {
     | 'pennant'
     | 'marker'
     | 'sailboat'
-    | 'tirestack';
+    | 'tirestack'
+    | 'torii'
+    | 'bamboo'
+    | 'terraceWall'
+    | 'container'
+    | 'harborBollard';
   x: number;
   z: number;
   yOffset: number;
@@ -164,6 +183,7 @@ export interface Track {
   difficulty: 'FAST' | 'TECHNICAL' | 'BALANCED';
   laps: number;
   isReversed?: boolean;
+  isMirrored?: boolean;
   totalLength: number;
   samples: SplineSample[];
   sampleSpacing: number;
@@ -250,10 +270,14 @@ export interface CarState {
   finished: boolean;
   finishTime: number | null;
   totalProgress: number;
-  // AI properties
+  // AI & Championship mode properties
   aiSkill: number;
   aiPreferredOffset: number;
   aiLaneTimer: number;
+  isBoss?: boolean;
+  eliminated?: boolean;
+  eliminatedAlpha?: number;
+  eliminatedCoastSide?: number;
   // Visual feedback
   hitFlash: number;
   prevRearLeft: Vec2 | null;
@@ -309,6 +333,8 @@ export interface StandingRow {
   bestLapTime: number | null;
   finished: boolean;
   gapSeconds: number;
+  isBoss?: boolean;
+  eliminated?: boolean;
 }
 
 export interface MinimapCar {
@@ -319,6 +345,8 @@ export interface MinimapCar {
   color: string;
   isPlayer: boolean;
   isGhost?: boolean;
+  isBoss?: boolean;
+  eliminated?: boolean;
 }
 
 export interface PopupNotice {
@@ -394,6 +422,18 @@ export interface HudSnapshot {
   activeLevelId: number | null;
   activeLevelName: string | null;
   isReversed: boolean;
+  isMirrored: boolean;
+  layoutTag: TrackLayoutTag;
+  levelMode: LevelMode | null;
+  levelModifiers: LevelModifier[];
+  bossName: string | null;
+  bossGapSeconds: number | null;
+  timeAttackDeltaSeconds: number | null;
+  eliminationLastDanger: boolean;
+  eliminatedCount: number;
+  playerEliminated: boolean;
+  levelTierCrownBounty: number;
+  levelTierCompletedId: LevelTierId | null;
   levelProgress: LevelProgressState;
   levelTargetTimeMs: number | null;
   levelSilverTimeMs: number | null;

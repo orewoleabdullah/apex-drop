@@ -22,6 +22,7 @@ import {
 } from './coins';
 import {
   LIGHTING_MOODS,
+  TOTAL_LEVEL_COUNT,
   evaluateLevelResult,
   generateLevelCones,
   generateLevelSlickZones,
@@ -56,7 +57,7 @@ import {
 } from './storage';
 import { createTrackTextures, type TrackTextureSet } from './textures';
 import { buildTrackScene, type BuiltTrack } from './trackBuilder';
-import { getTrackVariant } from './tracks';
+import { getLayoutTag, getTrackVariant } from './tracks';
 import { TOKENS } from '../theme/tokens';
 import type {
   BoostTier,
@@ -71,6 +72,7 @@ import type {
   HudSnapshot,
   LevelProgressState,
   LevelStarCriterion,
+  LevelTierId,
   LightingMoodId,
   MinimapCar,
   Particle,
@@ -216,6 +218,14 @@ export class ApexDropEngine {
   private levelStarCriteria: LevelStarCriterion[] = [];
   private levelUnlockedNext = false;
   private levelStarBounty = 0;
+  private levelTierCrownBounty = 0;
+  private levelTierCompletedId: LevelTierId | null = null;
+  private activeMirrored = false;
+  private activeBoostRush = false;
+  private bossCarId: string | null = null;
+  private eliminationRound = 0;
+  private eliminatedCount = 0;
+  private playerEliminated = false;
 
   private cars: CarState[] = [];
   private carRigs = new Map<string, CarMeshRig>();
@@ -528,6 +538,8 @@ export class ApexDropEngine {
       const savedSlickZones = this.activeSlickZones;
       this.loadTrack(this.trackId, true, {
         reversed: Boolean(this.track.isReversed),
+        mirrored: Boolean(this.track.isMirrored),
+        boostRush: this.activeBoostRush,
         lapsOverride: this.track.laps,
         gridCount: this.activeLevelConfig?.carCount ?? 4,
         slickZones: savedSlickZones,
@@ -1134,6 +1146,8 @@ export class ApexDropEngine {
     preserveCoins = false,
     opts?: {
       reversed?: boolean;
+      mirrored?: boolean;
+      boostRush?: boolean;
       lapsOverride?: number;
       gridCount?: number;
       slickZones?: SlickZoneDef[];
@@ -1143,7 +1157,11 @@ export class ApexDropEngine {
   ): void {
     this.trackId = id;
     const reversed = opts?.reversed ?? false;
-    this.track = getTrackVariant(id, reversed, opts?.lapsOverride);
+    const mirrored = opts?.mirrored ?? false;
+    const boostRush = opts?.boostRush ?? false;
+    this.activeMirrored = mirrored;
+    this.activeBoostRush = boostRush;
+    this.track = getTrackVariant(id, { reversed, mirrored, boostRush }, opts?.lapsOverride);
     this.activeSlickZones = opts?.slickZones ?? [];
     if (!preserveCoins) {
       this.coinRun = createCoinRunState(this.track);
@@ -1299,7 +1317,7 @@ export class ApexDropEngine {
     this.clearCarMeshes();
     if (!this.textures) return;
     for (const car of this.cars) {
-      const rig = createCarMesh(car.livery, this.textures.shadowDiscMap, false);
+      const rig = createCarMesh(car.livery, this.textures.shadowDiscMap, false, Boolean(car.isBoss));
       this.carRigs.set(car.id, rig);
       this.scene.add(rig.root);
       syncCarMesh(rig, car, this.elapsedTime);
@@ -1411,11 +1429,17 @@ export class ApexDropEngine {
       this.activeLevelId = null;
       this.coinMultiplier = 1;
     }
-    if (this.trackId === id && !this.track.isReversed && this.phase === 'title') {
+    if (
+      this.trackId === id &&
+      !this.track.isReversed &&
+      !this.track.isMirrored &&
+      !this.activeBoostRush &&
+      this.phase === 'title'
+    ) {
       this.emitHud(true);
       return;
     }
-    this.loadTrack(id, false, { reversed: false, gridCount: 4, slickZones: [], mood: 'morning' });
+    this.loadTrack(id, false, { reversed: false, mirrored: false, boostRush: false, gridCount: 4, slickZones: [], mood: 'morning' });
     if (this.phase === 'title') {
       this.setupDemoCars();
     }
@@ -1430,13 +1454,19 @@ export class ApexDropEngine {
     this.activeLevelConfig = cfg;
     this.activeLevelId = cfg.id;
     this.coinMultiplier = cfg.coinMultiplier;
-    const previewTrack = getTrackVariant(cfg.trackId, cfg.reversed, cfg.laps);
+    const previewTrack = getTrackVariant(
+      cfg.trackId,
+      { reversed: cfg.reversed, mirrored: cfg.mirrored, boostRush: cfg.hasBoostRush },
+      cfg.laps
+    );
     const slickZones = generateLevelSlickZones(cfg, previewTrack);
     this.cones = generateLevelCones(cfg, previewTrack);
     this.loadTrack(cfg.trackId, false, {
       reversed: cfg.reversed,
+      mirrored: cfg.mirrored,
+      boostRush: cfg.hasBoostRush,
       lapsOverride: cfg.laps,
-      gridCount: cfg.carCount,
+      gridCount: Math.max(2, cfg.carCount),
       slickZones,
       mood: cfg.mood,
       preserveCones: true,
@@ -1458,8 +1488,9 @@ export class ApexDropEngine {
     this.coinMultiplier = 1;
     this.cones = [];
     this.activeSlickZones = [];
-    if (this.track.isReversed || this.builtTrack) {
-      this.loadTrack(this.trackId, false, { reversed: false, gridCount: 4, slickZones: [], mood: 'morning' });
+    this.bossCarId = null;
+    if (this.track.isReversed || this.track.isMirrored || this.activeBoostRush || this.builtTrack) {
+      this.loadTrack(this.trackId, false, { reversed: false, mirrored: false, boostRush: false, gridCount: 4, slickZones: [], mood: 'morning' });
       if (this.phase === 'title') {
         this.setupDemoCars();
       }
@@ -1655,19 +1686,31 @@ export class ApexDropEngine {
     this.levelStarCriteria = [];
     this.levelUnlockedNext = false;
     this.levelStarBounty = 0;
+    this.levelTierCrownBounty = 0;
+    this.levelTierCompletedId = null;
+    this.bossCarId = null;
+    this.eliminationRound = 0;
+    this.eliminatedCount = 0;
+    this.playerEliminated = false;
 
     if (this.mode === 'levels') {
       const cfg = getLevelConfig(this.selectedLevelId);
       this.activeLevelConfig = cfg;
       this.activeLevelId = cfg.id;
       this.coinMultiplier = cfg.coinMultiplier;
-      const lvlTrack = getTrackVariant(cfg.trackId, cfg.reversed, cfg.laps);
+      const lvlTrack = getTrackVariant(
+        cfg.trackId,
+        { reversed: cfg.reversed, mirrored: cfg.mirrored, boostRush: cfg.hasBoostRush },
+        cfg.laps
+      );
       const slickZones = generateLevelSlickZones(cfg, lvlTrack);
       this.cones = generateLevelCones(cfg, lvlTrack);
       this.loadTrack(cfg.trackId, false, {
         reversed: cfg.reversed,
+        mirrored: cfg.mirrored,
+        boostRush: cfg.hasBoostRush,
         lapsOverride: cfg.laps,
-        gridCount: cfg.carCount,
+        gridCount: Math.max(2, cfg.carCount),
         slickZones,
         mood: cfg.mood,
         preserveCones: true,
@@ -1678,8 +1721,8 @@ export class ApexDropEngine {
       this.coinMultiplier = 1;
       this.cones = [];
       this.activeSlickZones = [];
-      if (this.track.isReversed || this.activeMood !== 'morning') {
-        this.loadTrack(this.trackId, false, { reversed: false, gridCount: 4, slickZones: [], mood: 'morning' });
+      if (this.track.isReversed || this.track.isMirrored || this.activeBoostRush || this.activeMood !== 'morning') {
+        this.loadTrack(this.trackId, false, { reversed: false, mirrored: false, boostRush: false, gridCount: 4, slickZones: [], mood: 'morning' });
       } else {
         this.coinRun = createCoinRunState(this.track);
         this.updateCoinMeshes();
@@ -1700,18 +1743,41 @@ export class ApexDropEngine {
       ];
     } else if (this.mode === 'levels' && this.activeLevelConfig) {
       const cfg = this.activeLevelConfig;
-      const playerSlot = Math.max(0, Math.min(cfg.carCount - 1, cfg.playerGridSlot));
-      const rivals = getRivalLiveries(this.selectedLiveryId, cfg.carCount - 1);
-      const slots: number[] = [];
-      for (let s = 0; s < cfg.carCount; s++) {
-        if (s !== playerSlot) slots.push(s);
+      if (cfg.mode === 'time-attack') {
+        this.cars = [
+          createCarState(this.track, { id: 'player', name: 'YOU', isPlayer: true, livery: playerLivery, gridSlot: 0 }),
+        ];
+      } else if (cfg.mode === 'duel' && cfg.boss) {
+        const boss = cfg.boss;
+        this.bossCarId = boss.id;
+        const bossCar = createCarState(this.track, {
+          id: boss.id,
+          name: boss.name,
+          isPlayer: false,
+          livery: boss.livery,
+          gridSlot: 0,
+          aiSkill: cfg.aiProfile.speedScale,
+        });
+        bossCar.isBoss = true;
+        this.cars = [
+          createCarState(this.track, { id: 'player', name: 'YOU', isPlayer: true, livery: playerLivery, gridSlot: 1 }),
+          bossCar,
+        ];
+        this.audio.playBossIntroPing();
+      } else {
+        const playerSlot = Math.max(0, Math.min(cfg.carCount - 1, cfg.playerGridSlot));
+        const rivals = getRivalLiveries(this.selectedLiveryId, Math.max(0, cfg.carCount - 1));
+        const slots: number[] = [];
+        for (let s = 0; s < cfg.carCount; s++) {
+          if (s !== playerSlot) slots.push(s);
+        }
+        this.cars = [
+          createCarState(this.track, { id: 'player', name: 'YOU', isPlayer: true, livery: playerLivery, gridSlot: playerSlot }),
+          ...rivals.map((r, i) =>
+            createCarState(this.track, { id: r.id, name: r.name, isPlayer: false, livery: r.livery, gridSlot: slots[i] ?? i, aiSkill: r.skill })
+          ),
+        ];
       }
-      this.cars = [
-        createCarState(this.track, { id: 'player', name: 'YOU', isPlayer: true, livery: playerLivery, gridSlot: playerSlot }),
-        ...rivals.map((r, i) =>
-          createCarState(this.track, { id: r.id, name: r.name, isPlayer: false, livery: r.livery, gridSlot: slots[i] ?? i, aiSkill: r.skill })
-        ),
-      ];
     } else {
       const rivals = getRivalLiveries(this.selectedLiveryId, 3);
       this.cars = [
@@ -1988,6 +2054,30 @@ export class ApexDropEngine {
     const aiProfile = this.mode === 'levels' && !isDemo ? this.activeLevelConfig?.aiProfile : undefined;
 
     for (const car of this.cars) {
+      if (car.eliminated) {
+        // Fade out & coast gently toward the shoulder without interfering with active racers
+        const prevAlpha = car.eliminatedAlpha ?? 1;
+        car.eliminatedAlpha = Math.max(0.28, prevAlpha - dt * 1.45);
+        const side = car.eliminatedCoastSide ?? 1;
+        const sp = this.track.samples[car.sampleIndex];
+        car.vx *= Math.exp(-2.4 * dt);
+        car.vz *= Math.exp(-2.4 * dt);
+        if (sp) {
+          const targetOff = Math.min(sp.barrierHalfWidth - 2.6, sp.roadHalfWidth + 2.8);
+          const curOff = (car.x - sp.x) * sp.rx + (car.z - sp.z) * sp.rz;
+          const push = (side * targetOff - curOff) * 1.4;
+          car.x += (car.vx + sp.rx * push) * dt;
+          car.z += (car.vz + sp.rz * push) * dt;
+        } else {
+          car.x += car.vx * dt;
+          car.z += car.vz * dt;
+        }
+        car.speed = Math.hypot(car.vx, car.vz);
+        car.drifting = false;
+        car.boostTimer = 0;
+        continue;
+      }
+
       let input: CarInput;
       if (isDemo || !car.isPlayer || car.finished) {
         input = computeAiInput(car, this.cars, this.track, isDemo ? null : playerCar, dt, isDemo, aiProfile);
@@ -2000,7 +2090,42 @@ export class ApexDropEngine {
       // Emit skid marks & tire smoke/sparks
       this.emitCarEffects(car);
 
-      if (car.isPlayer && this.phase === 'racing') {
+      // Ordered-checkpoint lap boundary knockout in Elimination mode
+      if (
+        this.mode === 'levels' &&
+        this.activeLevelConfig?.mode === 'elimination' &&
+        this.phase === 'racing' &&
+        ev.lapCompleted !== null &&
+        ev.lapCompleted >= 1 &&
+        ev.lapCompleted < this.track.laps &&
+        ev.lapCompleted > this.eliminationRound
+      ) {
+        const activeCars = this.cars.filter((c) => !c.eliminated);
+        if (activeCars.length >= 2) {
+          this.eliminationRound = ev.lapCompleted;
+          activeCars.sort((a, b) => {
+            if (a.finished && b.finished) return (a.finishTime ?? 9999) - (b.finishTime ?? 9999);
+            if (a.finished) return -1;
+            if (b.finished) return 1;
+            return a.totalProgress - b.totalProgress;
+          });
+          const knockedOut = activeCars[0];
+          knockedOut.eliminated = true;
+          knockedOut.eliminatedAlpha = 1;
+          knockedOut.eliminatedCoastSide = knockedOut.signedOffset >= 0 ? 1 : -1;
+          this.eliminatedCount += 1;
+          this.audio.playEliminationDrop();
+          if (knockedOut.isPlayer) {
+            this.playerEliminated = true;
+            this.showPopup('ELIMINATED!', 'red', 1.8);
+            this.handleRaceFinished(knockedOut);
+          } else {
+            this.showPopup(`${knockedOut.name} OUT!`, 'orange', 1.7);
+          }
+        }
+      }
+
+      if (car.isPlayer && this.phase === 'racing' && !car.eliminated) {
         const curKmh = Math.round(car.speed * 3.6);
         if (curKmh > this.playerTopSpeedKmh) {
           this.playerTopSpeedKmh = curKmh;
@@ -2047,8 +2172,9 @@ export class ApexDropEngine {
       }
     }
 
-    // Car-to-car collisions
-    const hits = resolveCarCollisions(this.cars);
+    // Car-to-car collisions (skip eliminated translucent cars)
+    const activeForCollisions = this.cars.filter((c) => !c.eliminated);
+    const hits = resolveCarCollisions(activeForCollisions);
     for (const h of hits) {
       if (h.impact > 3.5) {
         const mx = (h.a.x + h.b.x) * 0.5;
@@ -2268,7 +2394,9 @@ export class ApexDropEngine {
     if (this.mode === 'levels' && this.activeLevelConfig) {
       // LEVELS mode isolation: NEVER overwrite forward Time Trial PBs or ghost replays
       const cfg = this.activeLevelConfig;
-      const purse = awardFinishPurse(this.coinRun, 'levels', playerPos, false, cfg.coinMultiplier);
+      const purse = this.playerEliminated
+        ? null
+        : awardFinishPurse(this.coinRun, 'levels', playerPos, false, cfg.coinMultiplier);
       if (purse && purse.totalPurse > 0) {
         this.walletCoins = addCoins(purse.totalPurse);
       }
@@ -2282,20 +2410,25 @@ export class ApexDropEngine {
             position: playerPos,
             finishTimeSec: player.finishTime ?? this.raceTime,
             runCoins: totalRunCoins,
+            eliminated: this.playerEliminated,
           },
-          this.levelProgress.levels[cfg.id]
+          this.levelProgress.levels[cfg.id],
+          this.levelProgress
         );
         this.levelPassed = evalRes.passed;
         this.levelStarsEarned = evalRes.starsEarned;
         this.levelStarCriteria = evalRes.criteria;
         this.levelUnlockedNext = evalRes.unlockedNext;
         this.levelStarBounty = evalRes.bountyCoins;
+        this.levelTierCrownBounty = evalRes.tierCrownBounty;
+        this.levelTierCompletedId = evalRes.completedTierId;
 
         const nextUnlocked = evalRes.passed
-          ? Math.max(this.levelProgress.unlockedLevel, Math.min(9, cfg.id + 1))
+          ? Math.max(this.levelProgress.unlockedLevel, Math.min(TOTAL_LEVEL_COUNT, cfg.id + 1))
           : this.levelProgress.unlockedLevel;
         this.levelProgress = {
           unlockedLevel: nextUnlocked,
+          claimedTierMask: evalRes.nextClaimedTierMask,
           levels: {
             ...this.levelProgress.levels,
             [cfg.id]: evalRes.updatedRecord,
@@ -2306,11 +2439,17 @@ export class ApexDropEngine {
         if (evalRes.bountyCoins > 0) {
           this.walletCoins = addCoins(evalRes.bountyCoins);
         }
+        if (evalRes.tierCrownBounty > 0) {
+          this.walletCoins = addCoins(evalRes.tierCrownBounty);
+        }
         if (evalRes.starsEarned > 0) {
           this.audio.playStarSealChimes(evalRes.starsEarned);
         }
         if (evalRes.unlockedNext) {
           this.audio.playLevelUnlockFanfare();
+        }
+        if (evalRes.completedTierId !== null) {
+          this.audio.playTierCrownFanfare();
         }
       }
       if (purse && purse.totalPurse > 0) {
@@ -2529,6 +2668,7 @@ export class ApexDropEngine {
 
   private computeStandings(): StandingRow[] {
     const sorted = this.cars.slice().sort((a, b) => {
+      if (Boolean(a.eliminated) !== Boolean(b.eliminated)) return a.eliminated ? 1 : -1;
       if (a.finished && b.finished) return (a.finishTime ?? 9999) - (b.finishTime ?? 9999);
       if (a.finished) return -1;
       if (b.finished) return 1;
@@ -2545,6 +2685,8 @@ export class ApexDropEngine {
       finishTime: c.finishTime,
       bestLapTime: c.bestLapTime,
       finished: c.finished,
+      isBoss: Boolean(c.isBoss),
+      eliminated: Boolean(c.eliminated),
       gapSeconds:
         idx === 0
           ? 0
@@ -2565,6 +2707,7 @@ export class ApexDropEngine {
     const sample = player ? this.track.samples[player.sampleIndex] : null;
     const wrongWay = Boolean(
       player &&
+      !player.eliminated &&
       sample &&
       player.speed > 7 &&
       Math.sin(player.heading) * sample.tx + Math.cos(player.heading) * sample.tz < -0.35
@@ -2578,6 +2721,8 @@ export class ApexDropEngine {
       color: c.livery.body,
       isPlayer: c.isPlayer,
       isGhost: false,
+      isBoss: Boolean(c.isBoss),
+      eliminated: Boolean(c.eliminated),
     }));
     if (this.ghostState.active) {
       minimapCars.push({
@@ -2590,6 +2735,39 @@ export class ApexDropEngine {
         isGhost: true,
       });
     }
+
+    const activeCfg = this.mode === 'levels' ? this.activeLevelConfig : null;
+    const layoutTag = getLayoutTag(Boolean(this.track.isReversed), Boolean(this.track.isMirrored));
+
+    // Boss gap (positive = player ahead of boss, negative = player behind boss)
+    let bossName: string | null = null;
+    let bossGapSeconds: number | null = null;
+    if (activeCfg?.mode === 'duel' && this.bossCarId && player) {
+      const bossCar = this.cars.find((c) => c.id === this.bossCarId);
+      if (bossCar) {
+        bossName = bossCar.name;
+        bossGapSeconds = (player.totalProgress - bossCar.totalProgress) * 18.0;
+      }
+    }
+
+    // Time Attack live pace delta vs Gold clock target (negative = ahead, positive = behind)
+    let timeAttackDeltaSeconds: number | null = null;
+    if (activeCfg?.mode === 'time-attack' && player && this.phase === 'racing') {
+      const progressFrac = Math.max(0, Math.min(1, player.totalProgress / activeCfg.laps));
+      const expectedSec = (activeCfg.goldTimeMs / 1000) * progressFrac;
+      timeAttackDeltaSeconds = this.raceTime - expectedSec;
+    }
+
+    // Elimination last-place danger check
+    const activeElimCars = this.cars.filter((c) => !c.eliminated);
+    const eliminationLastDanger = Boolean(
+      activeCfg?.mode === 'elimination' &&
+      this.phase === 'racing' &&
+      player &&
+      !player.eliminated &&
+      activeElimCars.length >= 2 &&
+      pos === activeElimCars.length
+    );
 
     const rec = this.trackRecords[this.trackId];
     const snap: HudSnapshot = {
@@ -2634,7 +2812,12 @@ export class ApexDropEngine {
       previousBestLapTime: this.previousBestLapTime,
       previousBestSectorSplits: this.previousBestSectorSplits,
       walletCoins: this.walletCoins,
-      runCoins: this.coinRun.trackCoins + this.coinRun.driftBonusCoins + this.coinRun.finishPurse + this.levelStarBounty,
+      runCoins:
+        this.coinRun.trackCoins +
+        this.coinRun.driftBonusCoins +
+        this.coinRun.finishPurse +
+        this.levelStarBounty +
+        this.levelTierCrownBounty,
       trackCoins: this.coinRun.trackCoins,
       driftBonusCoins: this.coinRun.driftBonusCoins,
       finishPurse: this.coinRun.finishPurse,
@@ -2642,38 +2825,52 @@ export class ApexDropEngine {
       finishPursePbBonus: this.coinRun.finishPursePbBonus,
       coinMultiplier: this.mode === 'levels' ? this.coinMultiplier : 1,
       levelStarBounty: this.levelStarBounty,
+      levelTierCrownBounty: this.levelTierCrownBounty,
+      levelTierCompletedId: this.levelTierCompletedId,
       coinStreak: this.coinRun.streak,
       coinStreakActive: this.coinRun.streakTimer > 0 && this.coinRun.streak >= 2,
       coinPopup: this.coinPopup,
       selectedLevelId: this.selectedLevelId,
-      activeLevelId: this.mode === 'levels' ? (this.activeLevelConfig?.id ?? this.selectedLevelId) : null,
-      activeLevelName: this.mode === 'levels' ? (this.activeLevelConfig?.name ?? null) : null,
+      activeLevelId: activeCfg ? activeCfg.id : null,
+      activeLevelName: activeCfg ? activeCfg.name : null,
       isReversed: Boolean(this.track.isReversed),
+      isMirrored: Boolean(this.track.isMirrored),
+      layoutTag,
+      levelMode: activeCfg ? activeCfg.mode : null,
+      levelModifiers: activeCfg ? activeCfg.modifiers.slice() : [],
+      bossName,
+      bossGapSeconds,
+      timeAttackDeltaSeconds,
+      eliminationLastDanger,
+      eliminatedCount: this.eliminatedCount,
+      playerEliminated: this.playerEliminated,
       levelProgress: {
         unlockedLevel: this.levelProgress.unlockedLevel,
+        claimedTierMask: this.levelProgress.claimedTierMask ?? 0,
         levels: { ...this.levelProgress.levels },
       },
-      levelTargetTimeMs: this.mode === 'levels' ? (this.activeLevelConfig?.targetTimeMs ?? null) : null,
-      levelSilverTimeMs: this.mode === 'levels' ? (this.activeLevelConfig?.silverTimeMs ?? null) : null,
-      levelGoldTimeMs: this.mode === 'levels' ? (this.activeLevelConfig?.goldTimeMs ?? null) : null,
-      levelCoinTarget: this.mode === 'levels' ? (this.activeLevelConfig?.coinTarget ?? 0) : 0,
-      levelObjectiveLabel:
-        this.mode === 'levels' && this.activeLevelConfig ? getLevelObjectiveLabel(this.activeLevelConfig) : null,
+      levelTargetTimeMs: activeCfg ? activeCfg.targetTimeMs : null,
+      levelSilverTimeMs: activeCfg ? activeCfg.silverTimeMs : null,
+      levelGoldTimeMs: activeCfg ? activeCfg.goldTimeMs : null,
+      levelCoinTarget: activeCfg ? activeCfg.coinTarget : 0,
+      levelObjectiveLabel: activeCfg ? getLevelObjectiveLabel(activeCfg) : null,
       levelPassed: this.levelPassed,
       levelStarsEarned: this.levelStarsEarned,
       levelStarCriteria: this.levelStarCriteria,
       levelUnlockedNext: this.levelUnlockedNext,
       levelOnPace: (() => {
-        if (this.mode !== 'levels' || !this.activeLevelConfig || !player) return true;
-        const cfg = this.activeLevelConfig;
-        if (cfg.passRule === 'top3') return pos <= 3;
-        if (cfg.passRule === 'top2') return pos <= 2;
-        if (cfg.passRule === 'p1') return pos === 1;
+        if (!activeCfg || !player) return true;
+        if (this.playerEliminated) return false;
+        if (activeCfg.passRule === 'survive') return !eliminationLastDanger;
+        if (activeCfg.passRule === 'top3') return pos <= 3;
+        if (activeCfg.passRule === 'top2') return pos <= 2;
+        if (activeCfg.passRule === 'p1') return pos === 1;
         const expectedTimeMs = Math.max(1000, this.raceTime * 1000);
-        const progress = Math.max(0.05, player.totalProgress / cfg.laps);
+        const progress = Math.max(0.05, player.totalProgress / activeCfg.laps);
         const projectedMs = expectedTimeMs / progress;
-        const timeGood = this.raceTime < 4.0 || projectedMs <= cfg.targetTimeMs * 1.03;
-        if (cfg.passRule === 'p1-or-target') return pos === 1 || timeGood;
+        const timeGood = this.raceTime < 4.0 || projectedMs <= activeCfg.targetTimeMs * 1.03;
+        if (activeCfg.passRule === 'target-time') return timeGood;
+        if (activeCfg.passRule === 'p1-or-target') return pos === 1 || timeGood;
         return pos === 1 && timeGood;
       })(),
       standings,

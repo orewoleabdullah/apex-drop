@@ -1,5 +1,28 @@
 import { TOKENS, TRACK_SWATCHES } from '../theme/tokens';
-import type { BoostPad, SceneryProp, SplineSample, Track, TrackId, TrackPalette, Vec2 } from './types';
+import type {
+  BoostPad,
+  SceneryProp,
+  SplineSample,
+  Track,
+  TrackId,
+  TrackLayoutTag,
+  TrackPalette,
+  Vec2,
+} from './types';
+
+export interface TrackVariantOptions {
+  reversed?: boolean;
+  mirrored?: boolean;
+  boostRush?: boolean;
+  lapsOverride?: number;
+}
+
+export function getLayoutTag(reversed?: boolean, mirrored?: boolean): TrackLayoutTag {
+  if (mirrored && reversed) return 'M-REV';
+  if (mirrored) return 'MIR';
+  if (reversed) return 'REV';
+  return 'FWD';
+}
 
 export const SAMPLE_SPACING = 3.0;
 
@@ -213,6 +236,113 @@ const BLUEPRINTS: TrackBlueprint[] = [
       accent: TRACK_SWATCHES.alpine.accent,
       minimapBg: TRACK_SWATCHES.alpine.minimapBg,
       minimapRoad: TRACK_SWATCHES.alpine.minimapRoad,
+    },
+  },
+  {
+    id: 'jade-terrace',
+    name: 'JADE TERRACE',
+    region: 'BAMBOO HIGHLANDS',
+    difficulty: 'BALANCED',
+    laps: 3,
+    seed: 514229,
+    roadHalfWidth: 10.2,
+    barrierHalfWidth: 15.8,
+    waterLevel: null,
+    // Flowy S-bends feeding into a double-apex switchback
+    controlPoints: [
+      { x: -138, z: -48 },
+      { x: -138, z: 32 },
+      { x: -112, z: 86 },
+      { x: -56, z: 92 },
+      { x: -14, z: 46 },
+      { x: 42, z: 94 },
+      { x: 112, z: 84 },
+      { x: 146, z: 26 },
+      { x: 118, z: -32 },
+      { x: 138, z: -92 },
+      { x: 76, z: -116 },
+      { x: 22, z: -64 },
+      { x: -34, z: -110 },
+      { x: -108, z: -96 },
+    ],
+    boostPadSpecs: [
+      { tStart: 0.045, tEnd: 0.068, offsetRatio: 0.0, width: 5.0 },
+      { tStart: 0.30, tEnd: 0.324, offsetRatio: -0.18, width: 4.8 },
+      { tStart: 0.56, tEnd: 0.584, offsetRatio: 0.16, width: 5.0 },
+      { tStart: 0.81, tEnd: 0.834, offsetRatio: 0.0, width: 4.8 },
+    ],
+    palette: {
+      sky: TRACK_SWATCHES['jade-terrace'].skyTop,
+      horizon: TRACK_SWATCHES['jade-terrace'].skyHorizon,
+      fog: TRACK_SWATCHES['jade-terrace'].fog,
+      terrain: TRACK_SWATCHES['jade-terrace'].terrain,
+      terrainAlt: TRACK_SWATCHES['jade-terrace'].terrainAlt,
+      road: TRACK_SWATCHES['jade-terrace'].road,
+      roadLine: TRACK_SWATCHES['jade-terrace'].roadLine,
+      kerbA: TRACK_SWATCHES['jade-terrace'].kerbA,
+      kerbB: TRACK_SWATCHES['jade-terrace'].kerbB,
+      gravel: TRACK_SWATCHES['jade-terrace'].gravel,
+      barrierA: TRACK_SWATCHES['jade-terrace'].barrierA,
+      barrierB: TRACK_SWATCHES['jade-terrace'].barrierB,
+      accent: TRACK_SWATCHES['jade-terrace'].accent,
+      minimapBg: TRACK_SWATCHES['jade-terrace'].minimapBg,
+      minimapRoad: TRACK_SWATCHES['jade-terrace'].minimapRoad,
+    },
+  },
+  {
+    id: 'saffron-docks',
+    name: 'SAFFRON DOCKS',
+    region: 'HARBOR PIER',
+    difficulty: 'TECHNICAL',
+    laps: 3,
+    seed: 739151,
+    roadHalfWidth: 10.6,
+    barrierHalfWidth: 16.0,
+    waterLevel: -0.95,
+    waterMinZ: 108,
+    // Fast wide concrete pier straights linked by crisp 90-degree hairpin turns
+    controlPoints: [
+      { x: -146, z: -50 },
+      { x: -146, z: 36 },
+      { x: -132, z: 84 },
+      { x: -64, z: 86 },
+      { x: -20, z: 82 },
+      { x: -14, z: 22 },
+      { x: 48, z: 20 },
+      { x: 56, z: 82 },
+      { x: 118, z: 86 },
+      { x: 148, z: 62 },
+      { x: 148, z: -20 },
+      { x: 138, z: -88 },
+      { x: 92, z: -104 },
+      { x: 24, z: -104 },
+      { x: -28, z: -58 },
+      { x: -90, z: -104 },
+      { x: -136, z: -90 },
+    ],
+    boostPadSpecs: [
+      { tStart: 0.042, tEnd: 0.068, offsetRatio: 0.0, width: 5.2 },
+      { tStart: 0.41, tEnd: 0.436, offsetRatio: 0.0, width: 5.2 },
+      { tStart: 0.59, tEnd: 0.616, offsetRatio: 0.14, width: 5.0 },
+      { tStart: 0.84, tEnd: 0.866, offsetRatio: -0.14, width: 5.0 },
+    ],
+    palette: {
+      sky: TRACK_SWATCHES['saffron-docks'].skyTop,
+      horizon: TRACK_SWATCHES['saffron-docks'].skyHorizon,
+      fog: TRACK_SWATCHES['saffron-docks'].fog,
+      terrain: TRACK_SWATCHES['saffron-docks'].terrain,
+      terrainAlt: TRACK_SWATCHES['saffron-docks'].terrainAlt,
+      water: TRACK_SWATCHES['saffron-docks'].water,
+      road: TRACK_SWATCHES['saffron-docks'].road,
+      roadLine: TRACK_SWATCHES['saffron-docks'].roadLine,
+      kerbA: TRACK_SWATCHES['saffron-docks'].kerbA,
+      kerbB: TRACK_SWATCHES['saffron-docks'].kerbB,
+      gravel: TRACK_SWATCHES['saffron-docks'].gravel,
+      barrierA: TRACK_SWATCHES['saffron-docks'].barrierA,
+      barrierB: TRACK_SWATCHES['saffron-docks'].barrierB,
+      accent: TRACK_SWATCHES['saffron-docks'].accent,
+      minimapBg: TRACK_SWATCHES['saffron-docks'].minimapBg,
+      minimapRoad: TRACK_SWATCHES['saffron-docks'].minimapRoad,
     },
   },
 ];
@@ -594,7 +724,7 @@ function buildTrack(bp: TrackBlueprint): Track {
       const pz = spreadMinZ + rand() * (spreadMaxZ - spreadMinZ);
       tryPlace('boulder', px, pz, 0.8 + rand() * 1.1, safeExtra + 2.5, '#C7693B');
     }
-  } else {
+  } else if (bp.id === 'alpine') {
     // Alpine Switchback (Glacier Pass): crisp pine teal evergreens, snow-capped pale granite peaks, chalets
     const pineColors = ['#2C5A52', '#356B61', '#224943'];
     for (let a = 0; a < 42; a++) {
@@ -621,6 +751,174 @@ function buildTrack(bp: TrackBlueprint): Track {
       const px = spreadMinX + rand() * (spreadMaxX - spreadMinX);
       const pz = spreadMinZ + rand() * (spreadMaxZ - spreadMinZ);
       tryPlace('boulder', px, pz, 0.75 + rand() * 1.0, safeExtra + 2.0, '#CBD2DA');
+    }
+  } else if (bp.id === 'jade-terrace') {
+    // Jade Terrace: bamboo clusters, cedar pines, terraced cream limestone walls, vermilion torii garden accents
+    const bambooGreens = ['#53915B', '#3E7B4E', '#67A86C'];
+    const cedarColors = ['#2A5D4D', '#356E5C', '#1F4B3E'];
+    // Vermilion minimalist torii gate accents strictly outside track barriers along key bends
+    for (let idx = 10; idx < sampleCount; idx += 36) {
+      const sp = samples[idx];
+      const side = (idx / 36) % 2 === 0 ? -1 : 1;
+      const dist = sp.barrierHalfWidth + 8.0;
+      const tx = sp.x + sp.rx * side * dist;
+      const tz = sp.z + sp.rz * side * dist;
+      if (minDistanceToTrack(tx, tz) >= bp.barrierHalfWidth + 5.8) {
+        props.push({
+          kind: 'torii',
+          x: tx,
+          z: tz,
+          yOffset: 0,
+          scale: 0.92 + rand() * 0.22,
+          rotation: Math.atan2(sp.tx, sp.tz) + Math.PI / 2,
+          color: TOKENS.vermilion,
+          accent: TOKENS.ink,
+        });
+      }
+    }
+    // Terraced cream limestone retaining wall blocks framing slopes outside barriers
+    for (let idx = 18; idx < sampleCount; idx += 28) {
+      const sp = samples[idx];
+      const side = (idx / 28) % 2 === 0 ? 1 : -1;
+      const dist = sp.barrierHalfWidth + 13.0;
+      const wx = sp.x + sp.rx * side * dist;
+      const wz = sp.z + sp.rz * side * dist;
+      if (minDistanceToTrack(wx, wz) >= bp.barrierHalfWidth + 8.5) {
+        props.push({
+          kind: 'terraceWall',
+          x: wx,
+          z: wz,
+          yOffset: 0,
+          scale: 1.0 + rand() * 0.35,
+          rotation: Math.atan2(sp.tx, sp.tz),
+          color: '#EDE3D0',
+          accent: '#D7CBB5',
+        });
+      }
+    }
+    // Dense bamboo groves & highland cedar pines
+    for (let a = 0; a < 360; a++) {
+      const px = spreadMinX + rand() * (spreadMaxX - spreadMinX);
+      const pz = spreadMinZ + rand() * (spreadMaxZ - spreadMinZ);
+      if (rand() < 0.62) {
+        tryPlace(
+          'bamboo',
+          px,
+          pz,
+          0.85 + rand() * 0.55,
+          safeExtra + 2.0,
+          bambooGreens[Math.floor(rand() * bambooGreens.length)]
+        );
+      } else {
+        tryPlace(
+          'pine',
+          px,
+          pz,
+          0.85 + rand() * 0.45,
+          safeExtra + 3.0,
+          cedarColors[Math.floor(rand() * cedarColors.length)]
+        );
+      }
+    }
+    // Stacked limestone rock outcrops
+    for (let a = 0; a < 110; a++) {
+      const px = spreadMinX + rand() * (spreadMaxX - spreadMinX);
+      const pz = spreadMinZ + rand() * (spreadMaxZ - spreadMinZ);
+      tryPlace('boulder', px, pz, 0.8 + rand() * 1.15, safeExtra + 2.2, '#D8CEB8');
+    }
+    // Outer soft ridge peaks framing horizon
+    for (let a = 0; a < 32; a++) {
+      const ang = (a / 32) * Math.PI * 2 + (rand() - 0.5) * 0.14;
+      const rad = 205 + rand() * 90;
+      const px = Math.cos(ang) * rad;
+      const pz = Math.sin(ang) * rad * 0.84;
+      if (minDistanceToTrack(px, pz) > bp.barrierHalfWidth + 40) {
+        tryPlace('mesa', px, pz, 0.95 + rand() * 0.85, 34, '#6A947E', '#EDE3D0', -0.5);
+      }
+    }
+  } else {
+    // Saffron Docks: concrete pier container blocks (matte Vermilion/Cobalt/Gold/Mint), saffron bollards, harbor water
+    const containerColors = [TOKENS.vermilion, TOKENS.cobalt, TOKENS.gold, TOKENS.mint];
+    // Crisp saffron bollards framing pier start straight and corners
+    for (let idx = 0; idx < sampleCount; idx += 14) {
+      const sp = samples[idx];
+      for (const side of [-1, 1] as const) {
+        const bx = sp.x + sp.rx * side * (sp.barrierHalfWidth + 2.0);
+        const bz = sp.z + sp.rz * side * (sp.barrierHalfWidth + 2.0);
+        if ((bp.waterMinZ === undefined || bz < bp.waterMinZ - 4) && minDistanceToTrack(bx, bz) >= bp.barrierHalfWidth + 1.4) {
+          props.push({
+            kind: 'harborBollard',
+            x: bx,
+            z: bz,
+            yOffset: 0,
+            scale: 1.0,
+            rotation: 0,
+            color: TOKENS.gold,
+            accent: TOKENS.ink,
+          });
+        }
+      }
+    }
+    // Muted matte shipping container yards strictly outside track barriers
+    for (let a = 0; a < 180; a++) {
+      const px = spreadMinX + rand() * (spreadMaxX - spreadMinX);
+      const pz = spreadMinZ + rand() * (spreadMaxZ - spreadMinZ);
+      if (bp.waterMinZ !== undefined && pz > bp.waterMinZ - 14) continue;
+      if (minDistanceToTrack(px, pz) < bp.barrierHalfWidth + 10.5) continue;
+      // Snap neatly to pier grid angles (0 or 90 deg) for authentic container yard geometry
+      const rot = rand() < 0.5 ? 0 : Math.PI / 2;
+      const col = containerColors[Math.floor(rand() * containerColors.length)];
+      let tooClose = false;
+      for (let k = props.length - 1; k >= Math.max(0, props.length - 60); k--) {
+        const other = props[k];
+        if (other.kind !== 'container') continue;
+        if (Math.hypot(px - other.x, pz - other.z) < 16.5) {
+          tooClose = true;
+          break;
+        }
+      }
+      if (tooClose) continue;
+      props.push({
+        kind: 'container',
+        x: px,
+        z: pz,
+        yOffset: 0,
+        scale: rand() < 0.35 ? 1.25 : 1.0,
+        rotation: rot,
+        color: col,
+        accent: rand() < 0.45 ? containerColors[Math.floor(rand() * containerColors.length)] : undefined,
+      });
+    }
+    // Pier warning flags along harbor seawall edge
+    for (let x = minX - 60; x <= maxX + 60; x += 26) {
+      const pz = (bp.waterMinZ ?? 108) - 4;
+      if (minDistanceToTrack(x, pz) >= bp.barrierHalfWidth + 5.0) {
+        props.push({
+          kind: 'pennant',
+          x,
+          z: pz,
+          yOffset: 0,
+          scale: 1.05,
+          rotation: Math.PI / 2,
+          color: x % 52 === 0 ? TOKENS.gold : TOKENS.cobalt,
+          accent: TOKENS.ivory,
+        });
+      }
+    }
+    // Distant harbor sailboats / coastal barges strictly in harbor blue water
+    for (let i = 0; i < 7; i++) {
+      const px = -210 + i * 68 + (rand() - 0.5) * 18;
+      const pz = (bp.waterMinZ ?? 108) + 36 + rand() * 75;
+      props.push({
+        kind: 'sailboat',
+        x: px,
+        z: pz,
+        yOffset: (bp.waterLevel ?? -0.95) + 0.05,
+        scale: 1.05 + rand() * 0.45,
+        rotation: -0.3 + rand() * 0.6,
+        color: TOKENS.ivory,
+        accent: i % 2 === 0 ? TOKENS.gold : TOKENS.vermilion,
+      });
     }
   }
 
@@ -684,34 +982,128 @@ export const TRACK_MAP: Record<TrackId, Track> = {
   sunburst: TRACKS[0],
   tangerine: TRACKS[1],
   alpine: TRACKS[2],
+  'jade-terrace': TRACKS[3],
+  'saffron-docks': TRACKS[4],
+};
+
+const BLUEPRINT_MAP: Record<TrackId, TrackBlueprint> = {
+  sunburst: BLUEPRINTS[0],
+  tangerine: BLUEPRINTS[1],
+  alpine: BLUEPRINTS[2],
+  'jade-terrace': BLUEPRINTS[3],
+  'saffron-docks': BLUEPRINTS[4],
 };
 
 export function getTrack(id: TrackId): Track {
   return TRACK_MAP[id] ?? TRACKS[0];
 }
 
-const reversedCache = new Map<TrackId, Track>();
+const variantCache = new Map<string, Track>();
+
+function appendBoostRushPads(track: Track): Track {
+  const n = track.samples.length;
+  const totalLen = track.totalLength;
+  const basePads = track.boostPads.slice();
+  const minGap = 42;
+  const padLen = 22;
+
+  const isPadSpotFree = (sCenter: number): boolean => {
+    if (sCenter < 48 || sCenter > totalLen - 46) return false;
+    for (const p of basePads) {
+      const pCenter = (p.sStart + p.sEnd) * 0.5;
+      const dist = Math.abs(sCenter - pCenter);
+      if (Math.min(dist, totalLen - dist) < minGap) return false;
+    }
+    return true;
+  };
+
+  // Pick up to 4 straight/corner-exit samples evenly spaced around the circuit
+  let added = 0;
+  for (let pass = 0; pass < 2 && added < 4; pass++) {
+    const curvLimit = pass === 0 ? 0.0085 : 0.0155;
+    for (let k = 0; k < 8 && added < 4; k++) {
+      const frac = (k + 0.62) / 8;
+      const sCenter = frac * totalLen;
+      if (!isPadSpotFree(sCenter)) continue;
+      const idx = Math.floor((sCenter / totalLen) * n) % n;
+      const sp = track.samples[idx];
+      if (Math.abs(sp.curvature) <= curvLimit) {
+        basePads.push({
+          sStart: sCenter - padLen * 0.5,
+          sEnd: sCenter + padLen * 0.5,
+          offset: (added % 2 === 0 ? -1 : 1) * Math.min(2.2, sp.roadHalfWidth * 0.18),
+          width: 5.0,
+        });
+        added++;
+      }
+    }
+  }
+
+  basePads.sort((a, b) => a.sStart - b.sStart);
+  return { ...track, boostPads: basePads };
+}
 
 /**
- * Returns a forward or reversed Track variant with optional lap override.
- * Reversed variants keep the exact physical start/finish line at index 0,
- * negate tangents/curvature, flip right-normals/kerbs/gravel/boost offsets,
- * and regenerate the SVG minimap path starting at reversed s = 0.
+ * Returns a forward, reversed, mirrored, or mirrored-reversed Track variant with optional
+ * boostRush extra pads and lap override.
+ * Mirrored variants negate raw control-point X coordinates BEFORE Catmull-Rom sampling,
+ * normal derivation (`rx = -tz, rz = tx`), curvature, kerb/gravel assignment, and BufferGeometry
+ * generation — NEVER using `mesh.scale.x = -1`.
  */
 export function getTrackVariant(
   id: TrackId,
-  reversed: boolean,
-  lapsOverride?: number
+  reversedOrOpts: boolean | TrackVariantOptions = false,
+  lapsOverrideArg?: number
 ): Track {
-  const base = getTrack(id);
-  let variant: Track = base;
+  const opts: TrackVariantOptions =
+    typeof reversedOrOpts === 'boolean'
+      ? { reversed: reversedOrOpts, mirrored: false, boostRush: false, lapsOverride: lapsOverrideArg }
+      : {
+          reversed: Boolean(reversedOrOpts.reversed),
+          mirrored: Boolean(reversedOrOpts.mirrored),
+          boostRush: Boolean(reversedOrOpts.boostRush),
+          lapsOverride: reversedOrOpts.lapsOverride ?? lapsOverrideArg,
+        };
 
-  if (reversed) {
-    const cached = reversedCache.get(id);
-    if (cached) {
-      variant = cached;
+  const reversed = Boolean(opts.reversed);
+  const mirrored = Boolean(opts.mirrored);
+  const boostRush = Boolean(opts.boostRush);
+
+  const cacheKey = `${id}:${mirrored ? 'M' : 'F'}:${reversed ? 'R' : 'F'}:${boostRush ? 'B' : 'N'}`;
+  let variant = variantCache.get(cacheKey);
+
+  if (!variant) {
+    // 1. Start from either canonical forward Track or mathematically mirrored Track
+    let orientedBase: Track;
+    if (!mirrored) {
+      orientedBase = getTrack(id);
     } else {
-      const orig = base.samples;
+      const mirroredKey = `${id}:M:F:N`;
+      let mirroredTrack = variantCache.get(mirroredKey);
+      if (!mirroredTrack) {
+        const bp = BLUEPRINT_MAP[id] ?? BLUEPRINTS[0];
+        const mirroredBp: TrackBlueprint = {
+          ...bp,
+          controlPoints: bp.controlPoints.map((p) => ({ x: -p.x, z: p.z })),
+          boostPadSpecs: bp.boostPadSpecs.map((spec) => ({
+            ...spec,
+            offsetRatio: -spec.offsetRatio,
+          })),
+        };
+        mirroredTrack = {
+          ...buildTrack(mirroredBp),
+          isMirrored: true,
+        };
+        variantCache.set(mirroredKey, mirroredTrack);
+      }
+      orientedBase = mirroredTrack;
+    }
+
+    // 2. Reverse traversal direction cleanly from index 0 if requested
+    if (!reversed) {
+      variant = orientedBase;
+    } else {
+      const orig = orientedBase.samples;
       const n = orig.length;
       const samples: SplineSample[] = new Array(n);
       for (let k = 0; k < n; k++) {
@@ -727,7 +1119,7 @@ export function getTrackVariant(
           tz,
           rx,
           rz,
-          s: k * base.sampleSpacing,
+          s: k * orientedBase.sampleSpacing,
           curvature: -src.curvature,
           roadHalfWidth: src.roadHalfWidth,
           barrierHalfWidth: src.barrierHalfWidth,
@@ -738,10 +1130,10 @@ export function getTrackVariant(
         };
       }
 
-      const boostPads: BoostPad[] = base.boostPads
+      const boostPads: BoostPad[] = orientedBase.boostPads
         .map((pad) => ({
-          sStart: base.totalLength - pad.sEnd,
-          sEnd: base.totalLength - pad.sStart,
+          sStart: orientedBase.totalLength - pad.sEnd,
+          sEnd: orientedBase.totalLength - pad.sStart,
           offset: -pad.offset,
           width: pad.width,
         }))
@@ -755,18 +1147,25 @@ export function getTrackVariant(
       svgParts.push('Z');
 
       variant = {
-        ...base,
+        ...orientedBase,
         isReversed: true,
+        isMirrored: mirrored || undefined,
         samples,
         boostPads,
         svgPath: svgParts.join(' '),
       };
-      reversedCache.set(id, variant);
     }
+
+    // 3. Apply boostRush modifier pads deterministically onto the transformed spline
+    if (boostRush) {
+      variant = appendBoostRushPads(variant);
+    }
+
+    variantCache.set(cacheKey, variant);
   }
 
-  if (lapsOverride !== undefined && lapsOverride > 0 && lapsOverride !== variant.laps) {
-    return { ...variant, laps: lapsOverride };
+  if (opts.lapsOverride !== undefined && opts.lapsOverride > 0 && opts.lapsOverride !== variant.laps) {
+    return { ...variant, laps: opts.lapsOverride };
   }
   return variant;
 }

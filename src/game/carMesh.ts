@@ -17,6 +17,9 @@ export interface CarMeshRig {
   driftGlowLeft: THREE.Mesh;
   driftGlowRight: THREE.Mesh;
   driftGlowMat: THREE.MeshBasicMaterial;
+  bossMarker: THREE.Group | null;
+  fadeEntries: Array<{ mat: THREE.Material; baseOpacity: number; baseTransparent: boolean; baseDepthWrite: boolean }>;
+  lastFadeAlpha: number;
   dispose: () => void;
 }
 
@@ -111,17 +114,32 @@ function makeCabinGeometry(): THREE.ExtrudeGeometry {
 export function createCarMesh(
   livery: CarLivery,
   shadowDiscMap: THREE.Texture,
-  isGhost = false
+  isGhost = false,
+  isBoss = false
 ): CarMeshRig {
   const geoms: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
   const texs: THREE.Texture[] = [];
+  const fadeEntries: Array<{
+    mat: THREE.Material;
+    baseOpacity: number;
+    baseTransparent: boolean;
+    baseDepthWrite: boolean;
+  }> = [];
   const trackGeom = <T extends THREE.BufferGeometry>(g: T): T => {
     geoms.push(g);
     return g;
   };
-  const trackMat = <T extends THREE.Material>(m: T): T => {
+  const trackMat = <T extends THREE.Material>(m: T, skipFade = false): T => {
     mats.push(m);
+    if (!isGhost && !skipFade) {
+      fadeEntries.push({
+        mat: m,
+        baseOpacity: m.opacity,
+        baseTransparent: m.transparent,
+        baseDepthWrite: m.depthWrite,
+      });
+    }
     return m;
   };
 
@@ -412,7 +430,8 @@ export function createCarMesh(
       opacity: 0.92,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-    })
+    }),
+    true
   );
   const flameLeft = new THREE.Mesh(flameGeom, flameMat);
   flameLeft.position.set(0.46, 0.34, -2.36);
@@ -433,7 +452,8 @@ export function createCarMesh(
       opacity: 0.85,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-    })
+    }),
+    true
   );
   const driftGlowLeft = new THREE.Mesh(glowGeom, driftGlowMat);
   driftGlowLeft.position.set(1.06, 0.24, -1.42);
@@ -488,6 +508,45 @@ export function createCarMesh(
   shadowMesh.position.set(0, 0.018, 0);
   root.add(shadowMesh);
 
+  let bossMarker: THREE.Group | null = null;
+  if (isBoss && !isGhost) {
+    bossMarker = new THREE.Group();
+    bossMarker.position.set(0, 2.75, 0);
+
+    const bossGoldMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: TOKENS.hex.gold,
+        emissive: 0xd99b00,
+        emissiveIntensity: 0.35,
+        roughness: 0.25,
+        metalness: 0.65,
+      }),
+      true
+    );
+    const bossInkMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: TOKENS.hex.vermilion,
+        emissive: TOKENS.hex.vermilion,
+        emissiveIntensity: 0.22,
+        roughness: 0.35,
+        metalness: 0.25,
+      }),
+      true
+    );
+
+    const coneGeom = trackGeom(new THREE.ConeGeometry(0.42, 0.62, 4));
+    coneGeom.rotateX(Math.PI);
+    const downChevron = new THREE.Mesh(coneGeom, bossGoldMat);
+    downChevron.position.y = 0;
+    bossMarker.add(downChevron);
+
+    const crownRing = new THREE.Mesh(trackGeom(new THREE.OctahedronGeometry(0.24, 0)), bossInkMat);
+    crownRing.position.y = 0.52;
+    bossMarker.add(crownRing);
+
+    root.add(bossMarker);
+  }
+
   return {
     root,
     bodyGroup,
@@ -502,6 +561,9 @@ export function createCarMesh(
     driftGlowLeft,
     driftGlowRight,
     driftGlowMat,
+    bossMarker,
+    fadeEntries,
+    lastFadeAlpha: 1,
     dispose: () => {
       for (const g of geoms) g.dispose();
       for (const m of mats) m.dispose();
@@ -558,5 +620,27 @@ export function syncCarMesh(rig: CarMeshRig, car: CarState, time: number): void 
   } else {
     rig.bodyMat.emissive.setHex(0x000000);
     rig.bodyMat.emissiveIntensity = 0;
+  }
+
+  if (rig.bossMarker) {
+    rig.bossMarker.visible = !car.eliminated;
+    if (!car.eliminated) {
+      rig.bossMarker.position.y = 2.72 + Math.sin(time * 4.5) * 0.22;
+      rig.bossMarker.rotation.y = time * 1.9;
+    }
+  }
+
+  if (rig.fadeEntries.length > 0) {
+    const targetAlpha = car.eliminated ? Math.max(0.24, Math.min(1, car.eliminatedAlpha ?? 0.28)) : 1;
+    if (Math.abs(targetAlpha - rig.lastFadeAlpha) > 0.01) {
+      rig.lastFadeAlpha = targetAlpha;
+      const fading = targetAlpha < 0.99;
+      for (const entry of rig.fadeEntries) {
+        entry.mat.transparent = fading || entry.baseTransparent;
+        entry.mat.opacity = entry.baseOpacity * targetAlpha;
+        entry.mat.depthWrite = fading ? false : entry.baseDepthWrite;
+        entry.mat.needsUpdate = true;
+      }
+    }
   }
 }

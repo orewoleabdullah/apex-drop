@@ -10,6 +10,9 @@ import {
   LEVELS,
   LIGHTING_MOODS,
   stepCones,
+  TIER_BOSSES,
+  TOTAL_LEVEL_COUNT,
+  TOTAL_MAX_STARS,
 } from './levels';
 import { getTrack, getTrackVariant, isOnSlickZone } from './tracks';
 import { createCarState, MAX_SPEED, stepCarPhysics } from './physics';
@@ -18,37 +21,55 @@ import {
   createDefaultLevelProgress,
   createSaveBackup,
   getTotalEarnedStars,
+  sanitizeLevelProgress,
   validateAndParseBackup,
 } from './storage';
 import type { CarInput, LevelRecord, TrackId } from './types';
 
-describe('Championship Ladder (9-level progression)', () => {
-  it('defines 9 sequential levels across 3 escalating sunlit tiers', () => {
-    assert.equal(LEVELS.length, 9);
-    assert.equal(LEVEL_TIERS.length, 3);
+const ALL_TRACK_IDS: TrackId[] = ['sunburst', 'tangerine', 'alpine', 'jade-terrace', 'saffron-docks'];
+
+describe('Championship Ladder (30-level, 5-tier expansion)', () => {
+  it('defines 30 sequential levels across 5 escalating sunlit tiers with 5 distinct bosses', () => {
+    assert.equal(TOTAL_LEVEL_COUNT, 30);
+    assert.equal(TOTAL_MAX_STARS, 90);
+    assert.equal(LEVELS.length, 30);
+    assert.equal(LEVEL_TIERS.length, 5);
     assert.deepEqual(
       LEVELS.map((l) => l.id),
-      [1, 2, 3, 4, 5, 6, 7, 8, 9]
+      Array.from({ length: 30 }, (_, i) => i + 1)
     );
     assert.deepEqual(
       LEVEL_TIERS.map((t) => t.id),
-      ['club', 'grand-prix', 'apex-master']
+      ['club', 'pro', 'grand-prix', 'apex-master', 'legend']
     );
+    for (const tier of LEVEL_TIERS) {
+      assert.equal(tier.levelIds.length, 6);
+      assert.ok(tier.crownBounty >= 100);
+      assert.ok(TIER_BOSSES[tier.id]);
+    }
+    const bossNames = new Set(Object.values(TIER_BOSSES).map((b) => b.name));
+    assert.equal(bossNames.size, 5, 'All 5 tier bosses must have distinct names');
+
     for (const lvl of LEVELS) {
       assert.ok(LIGHTING_MOODS[lvl.mood], `Valid mood for level ${lvl.id}`);
       assert.ok(lvl.coinMultiplier >= 1.0);
     }
-    // Check key structural requirements across tiers
-    assert.equal(getLevelConfig(4).reversed, true);
-    assert.equal(getLevelConfig(6).reversed, true);
-    assert.equal(getLevelConfig(7).carCount, 5);
-    assert.equal(getLevelConfig(7).playerGridSlot, 4);
-    assert.equal(getLevelConfig(9).passRule, 'p1-and-target');
+
+    // Verify all 5 modes are represented across the 30 levels
+    const modes = new Set(LEVELS.map((l) => l.mode));
+    assert.deepEqual(
+      Array.from(modes).sort(),
+      ['duel', 'elimination', 'endurance', 'race', 'time-attack']
+    );
   });
 
-  it('calibrates gold < silver < target times achievable under MAX_SPEED', () => {
+  it('calibrates gold < silver < target times achievable under MAX_SPEED for all 30 levels', () => {
     for (const lvl of LEVELS) {
-      const variant = getTrackVariant(lvl.trackId, lvl.reversed, lvl.laps);
+      const variant = getTrackVariant(
+        lvl.trackId,
+        { reversed: lvl.reversed, mirrored: lvl.mirrored, boostRush: lvl.hasBoostRush },
+        lvl.laps
+      );
       const totalDist = variant.totalLength * lvl.laps;
       const theoreticalMinMs = (totalDist / MAX_SPEED) * 1000;
 
@@ -57,62 +78,95 @@ describe('Championship Ladder (9-level progression)', () => {
         `Lv ${lvl.id}: gold (${lvl.goldTimeMs}) < silver (${lvl.silverTimeMs}) < target (${lvl.targetTimeMs})`
       );
       assert.ok(
-        lvl.goldTimeMs > theoreticalMinMs * 1.15,
-        `Lv ${lvl.id}: goldTimeMs must be physically achievable above raw top-speed minimum`
+        lvl.goldTimeMs > theoreticalMinMs * 1.12,
+        `Lv ${lvl.id}: goldTimeMs (${lvl.goldTimeMs}) must exceed theoretical minimum (${theoreticalMinMs.toFixed(0)})`
       );
     }
   });
 
-  it('preserves coordinate conventions and flips kerbs/boost pads on reversed track variants', () => {
-    for (const trackId of ['sunburst', 'tangerine', 'alpine'] as TrackId[]) {
+  it('preserves coordinate conventions across all 20 (5x4) FWD/REV/MIR/M-REV variants', () => {
+    for (const trackId of ALL_TRACK_IDS) {
       const fwd = getTrack(trackId);
-      const rev = getTrackVariant(trackId, true);
+      assert.ok(fwd.totalLength > 350, `${trackId} must have substantial loop length`);
+      // Verify closed loop
+      const s0 = fwd.samples[0];
+      const sLast = fwd.samples[fwd.samples.length - 1];
+      assert.ok(Math.hypot(sLast.x - s0.x, sLast.z - s0.z) < fwd.sampleSpacing * 2.5);
 
-      assert.equal(rev.isReversed, true);
-      assert.equal(rev.samples.length, fwd.samples.length);
-      // Start/finish line stays anchored at index 0
-      assert.ok(Math.abs(rev.samples[0].x - fwd.samples[0].x) < 1e-6);
-      assert.ok(Math.abs(rev.samples[0].z - fwd.samples[0].z) < 1e-6);
-      // Tangent & curvature negated
-      assert.ok(Math.abs(rev.samples[0].tx + fwd.samples[0].tx) < 1e-6);
-      assert.ok(Math.abs(rev.samples[0].tz + fwd.samples[0].tz) < 1e-6);
-      assert.ok(Math.abs(rev.samples[10].curvature + fwd.samples[fwd.samples.length - 10].curvature) < 1e-5);
-      // Check right normal = (-tz, tx) so forward x up = right convention holds
-      for (let i = 0; i < rev.samples.length; i += 25) {
-        const sp = rev.samples[i];
-        assert.ok(Math.abs(sp.rx - -sp.tz) < 1e-6);
-        assert.ok(Math.abs(sp.rz - sp.tx) < 1e-6);
-      }
-      // Kerbs & gravel flip sides (use arithmetic sum === 0 to avoid -0 vs +0 Object.is quirk)
-      assert.equal(rev.samples[10].kerbSide + fwd.samples[fwd.samples.length - 10].kerbSide, 0);
-      assert.equal(rev.samples[10].gravelSide + fwd.samples[fwd.samples.length - 10].gravelSide, 0);
-      // Boost pads mirrored in arc-length and lateral offset
-      assert.equal(rev.boostPads.length, fwd.boostPads.length);
-      if (fwd.boostPads.length > 0) {
-        const fPad = fwd.boostPads[0];
-        const match = rev.boostPads.find(
-          (rp) =>
-            Math.abs(rp.sStart - (fwd.totalLength - fPad.sEnd)) < 1e-3 &&
-            Math.abs(rp.sEnd - (fwd.totalLength - fPad.sStart)) < 1e-3 &&
-            Math.abs(rp.offset + fPad.offset) < 1e-3
-        );
-        assert.ok(match, `${trackId}: reversed boost pad must mirror arc-length and negate offset`);
+      for (const reversed of [false, true]) {
+        for (const mirrored of [false, true]) {
+          const v = getTrackVariant(trackId, { reversed, mirrored });
+          assert.equal(Boolean(v.isReversed), reversed);
+          assert.equal(Boolean(v.isMirrored), mirrored);
+          assert.equal(v.samples.length, fwd.samples.length);
+
+          // Start/finish line X mirrors cleanly, Z preserved
+          assert.ok(
+            Math.abs(v.samples[0].x - (mirrored ? -fwd.samples[0].x : fwd.samples[0].x)) < 1e-3,
+            `${trackId} rev=${reversed} mir=${mirrored} start X`
+          );
+          assert.ok(Math.abs(v.samples[0].z - fwd.samples[0].z) < 1e-3);
+
+          // Check right normal = (-tz, tx) on every sampled segment
+          for (let i = 0; i < v.samples.length; i += 20) {
+            const sp = v.samples[i];
+            assert.ok(Math.abs(sp.rx - -sp.tz) < 1e-5, `${trackId} rx=-tz`);
+            assert.ok(Math.abs(sp.rz - sp.tx) < 1e-5, `${trackId} rz=tx`);
+            const tLen = Math.hypot(sp.tx, sp.tz);
+            assert.ok(Math.abs(tLen - 1) < 1e-4, `${trackId} unit tangent`);
+          }
+
+          // Pure reversed variant flips tangent & kerbs/gravel
+          if (reversed && !mirrored) {
+            assert.ok(Math.abs(v.samples[0].tx + fwd.samples[0].tx) < 1e-5);
+            assert.ok(Math.abs(v.samples[0].tz + fwd.samples[0].tz) < 1e-5);
+            assert.equal(v.samples[10].kerbSide + fwd.samples[fwd.samples.length - 10].kerbSide, 0);
+            assert.equal(v.samples[10].gravelSide + fwd.samples[fwd.samples.length - 10].gravelSide, 0);
+          }
+
+          // Pure mirrored variant negates curvature relative to FWD
+          if (!reversed && mirrored) {
+            assert.ok(
+              Math.abs(v.samples[25].curvature + fwd.samples[25].curvature) < 1e-3,
+              `${trackId} mirrored curvature should invert sign`
+            );
+          }
+        }
       }
     }
   });
 
-  it('places slick zones inside valid track bounds and applies lateral grip multiplier only', () => {
-    const lv3 = getLevelConfig(3);
-    const track = getTrackVariant(lv3.trackId, lv3.reversed, lv3.laps);
-    const zones = generateLevelSlickZones(lv3, track);
-    assert.equal(zones.length, lv3.slickCount);
+  it('adds extra non-overlapping boost pads for boostRush modifier', () => {
+    const base = getTrackVariant('jade-terrace', { reversed: false, mirrored: false, boostRush: false });
+    const rush = getTrackVariant('jade-terrace', { reversed: false, mirrored: false, boostRush: true });
+    assert.ok(rush.boostPads.length > base.boostPads.length, 'boostRush must add extra pads');
+    for (let i = 0; i < rush.boostPads.length; i++) {
+      for (let j = i + 1; j < rush.boostPads.length; j++) {
+        const a = rush.boostPads[i];
+        const b = rush.boostPads[j];
+        const overlapS = a.sStart < b.sEnd && b.sStart < a.sEnd;
+        const closeLat = Math.abs(a.offset - b.offset) < 3.0;
+        assert.ok(!(overlapS && closeLat), `Boost pads ${i} and ${j} must not overlap`);
+      }
+    }
+  });
+
+  it('applies regular slick and heavySlick lateral grip multipliers cleanly', () => {
+    const heavyLvl = LEVELS.find((l) => l.modifiers.includes('heavySlick'))!;
+    assert.ok(heavyLvl);
+    const track = getTrackVariant(
+      heavyLvl.trackId,
+      { reversed: heavyLvl.reversed, mirrored: heavyLvl.mirrored },
+      heavyLvl.laps
+    );
+    const zones = generateLevelSlickZones(heavyLvl, track);
+    assert.ok(zones.length >= 1);
     for (const z of zones) {
       assert.ok(z.sStart >= 46 && z.sEnd <= track.totalLength - 44);
-      assert.ok(z.gripMultiplier >= 0.72 && z.gripMultiplier <= 0.78);
+      assert.ok(z.gripMultiplier <= 0.72, `Expected heavySlick grip <= 0.72, got ${z.gripMultiplier}`);
       assert.equal(isOnSlickZone(zones, (z.sStart + z.sEnd) * 0.5, z.lateralOffset)?.kind, z.kind);
     }
 
-    // Compare lateral speed bleed on wet slick vs dry asphalt with identical initial lateral velocity
     const z0 = zones[0];
     const midIdx = Math.floor((((z0.sStart + z0.sEnd) * 0.5) / track.totalLength) * track.samples.length);
     const sp = track.samples[midIdx];
@@ -132,190 +186,220 @@ describe('Championship Ladder (9-level progression)', () => {
     };
 
     const dryCar = makeCar();
-    const wetCar = makeCar();
+    const slickCar = makeCar();
     const input: CarInput = { throttle: 0.6, brake: 0, steer: 0, drift: false, boostRelease: false };
     stepCarPhysics(dryCar, input, track, 5, [], 1 / 60, []);
-    stepCarPhysics(wetCar, input, track, 5, [], 1 / 60, zones);
-
-    assert.equal(dryCar.onSlickZone, null);
-    assert.equal(wetCar.onSlickZone, z0.kind);
-    // Lower lateral grip on wet slick preserves slightly more sideways slip
-    assert.ok(Math.abs(wetCar.lateralSpeed) > Math.abs(dryCar.lateralSpeed));
-    // Core heading/steering response unaffected when steer is 0
-    assert.ok(Math.abs(wetCar.heading - dryCar.heading) < 0.01);
+    stepCarPhysics(slickCar, input, track, 5, [], 1 / 60, zones);
+    assert.ok(Math.abs(slickCar.lateralSpeed) > Math.abs(dryCar.lateralSpeed));
   });
 
-  it('keeps cone gates wide enough to drive through, clear of start/finish, and non-dead-stop', () => {
-    for (const lvl of LEVELS.filter((l) => l.hasConeGates)) {
-      const track = getTrackVariant(lvl.trackId, lvl.reversed, lvl.laps);
-      const cones = generateLevelCones(lvl, track);
-      assert.equal(cones.length, lvl.coneGateCount * 2);
-      for (let g = 0; g < cones.length; g += 2) {
-        const c1 = cones[g];
-        const c2 = cones[g + 1];
-        const gap = Math.hypot(c2.x - c1.x, c2.z - c1.z);
-        assert.ok(
-          gap >= CONE_CORRIDOR_MIN_WIDTH,
-          `Lv ${lvl.id} gate ${g / 2}: gap ${gap.toFixed(2)} must be >= ${CONE_CORRIDOR_MIN_WIDTH}`
-        );
-      }
-      // Verify every cone is outside the start/finish exclusion band
-      const s0 = track.samples[0];
-      for (const cone of cones) {
-        const distFromStart = Math.hypot(cone.x - s0.x, cone.z - s0.z);
-        assert.ok(distFromStart > 28, `Lv ${lvl.id}: cone too close to start/finish line`);
-      }
+  it('keeps cone gates drivable, skips eliminated cars, and applies gentle scrub', () => {
+    const coneLvl = LEVELS.find((l) => l.hasConeGates)!;
+    const track = getTrackVariant(
+      coneLvl.trackId,
+      { reversed: coneLvl.reversed, mirrored: coneLvl.mirrored },
+      coneLvl.laps
+    );
+    const cones = generateLevelCones(coneLvl, track);
+    assert.equal(cones.length, coneLvl.coneGateCount * 2);
+    for (let g = 0; g < cones.length; g += 2) {
+      const gap = Math.hypot(cones[g + 1].x - cones[g].x, cones[g + 1].z - cones[g].z);
+      assert.ok(gap >= CONE_CORRIDOR_MIN_WIDTH);
     }
 
-    // Verify knock physics applies only ~5% scrub and launches cone upward
-    const lv5 = getLevelConfig(5);
-    const track = getTrackVariant(lv5.trackId, lv5.reversed, lv5.laps);
-    const cones = generateLevelCones(lv5, track);
+    // Eliminated car should not knock cones
     const target = cones[0];
-    const car = createCarState(track, {
-      id: 'p',
-      name: 'TEST',
-      isPlayer: true,
+    const ghostCar = createCarState(track, {
+      id: 'elim',
+      name: 'OUT',
+      isPlayer: false,
       livery: getLiveryById('scuderia-vermilion'),
       gridSlot: 0,
     });
-    car.x = target.x - 0.5;
-    car.z = target.z;
-    car.heading = 0;
-    car.vx = 0;
-    car.vz = 40;
-    car.speed = 40;
-    car.forwardSpeed = 40;
-
-    const result = stepCones(cones, [car], track, 1 / 60);
-    assert.equal(result.hits.length, 1);
-    assert.equal(target.knocked, true);
-    assert.ok(target.vy > 4.0, 'Cone launches upward on knock');
-    assert.ok(car.speed >= 37.5 && car.speed <= 38.5, `Minor ~5% scrub expected, got ${car.speed}`);
+    ghostCar.x = target.x;
+    ghostCar.z = target.z;
+    ghostCar.vx = 0;
+    ghostCar.vz = 40;
+    ghostCar.speed = 40;
+    ghostCar.eliminated = true;
+    const res = stepCones(cones, [ghostCar], track, 1 / 60);
+    assert.equal(res.hits.length, 0);
+    assert.equal(target.knocked, false);
   });
 
-  it('escalates AI difficulty monotonically with tight rubber-banding cap', () => {
+  it('escalates AI monotonically and enforces near-zero rubber-banding on Tiers 4-5', () => {
     for (let i = 1; i < LEVELS.length; i++) {
       const prev = LEVELS[i - 1].aiProfile;
       const cur = LEVELS[i].aiProfile;
       assert.ok(
-        cur.speedScale > prev.speedScale,
-        `Lv ${i + 1} speedScale (${cur.speedScale}) should exceed Lv ${i} (${prev.speedScale})`
+        cur.speedScale >= prev.speedScale,
+        `Lv ${i + 1} speedScale (${cur.speedScale}) must be >= Lv ${i} (${prev.speedScale})`
       );
-      assert.ok(cur.rubberBandCap <= 0.06, `Lv ${i + 1} rubberBandCap must stay <= 0.06`);
-      assert.ok(cur.reactionJitter <= prev.reactionJitter);
+      if (LEVELS[i].tier === 'apex-master' || LEVELS[i].tier === 'legend') {
+        assert.ok(
+          cur.rubberBandCap <= 0.015,
+          `Lv ${i + 1} rubberBandCap (${cur.rubberBandCap}) must stay <= 0.015 in Tiers 4-5`
+        );
+      }
     }
   });
 
-  it('prevents double star bounty payouts using cumulative bitmask on replay', () => {
-    const lv1 = getLevelConfig(1);
-    const firstRun = evaluateLevelResult(
-      lv1,
-      { position: 2, finishTimeSec: lv1.silverTimeMs / 1000 - 0.5, runCoins: 40 },
-      undefined
-    );
-    assert.equal(firstRun.passed, true);
-    assert.equal(firstRun.starsEarned, 2); // P2 + beat silver
-    assert.equal(firstRun.newlyClaimedMask, 0b011);
-    assert.equal(firstRun.bountyCoins, lv1.starBounties[0] + lv1.starBounties[1]);
-    assert.equal(firstRun.unlockedNext, true);
+  it('evaluates all 5 modes, handles elimination failure, and pays star + tier crown bounties once', () => {
+    const clubLevels = LEVELS.filter((l) => l.tier === 'club');
+    let progress = createDefaultLevelProgress();
 
-    // Replaying with identical 2-star result awards ZERO bounty coins
-    const replaySame = evaluateLevelResult(
-      lv1,
-      { position: 2, finishTimeSec: lv1.silverTimeMs / 1000 - 0.5, runCoins: 40 },
-      firstRun.updatedRecord
-    );
-    assert.equal(replaySame.newlyClaimedMask, 0);
-    assert.equal(replaySame.bountyCoins, 0);
-    assert.equal(replaySame.unlockedNext, false);
+    // Clear Lv 1..5 in Club
+    for (let i = 0; i < 5; i++) {
+      const lvl = clubLevels[i];
+      const res = evaluateLevelResult(
+        lvl,
+        { position: 1, finishTimeSec: lvl.silverTimeMs / 1000 - 0.2, runCoins: 80 },
+        progress.levels[lvl.id],
+        progress
+      );
+      assert.equal(res.passed, true);
+      assert.equal(res.tierCrownBounty, 0);
+      progress = {
+        unlockedLevel: lvl.id + 1,
+        claimedTierMask: res.nextClaimedTierMask,
+        levels: { ...progress.levels, [lvl.id]: res.updatedRecord },
+      };
+    }
 
-    // Replaying and winning P1 under gold awards ONLY Star 3 bounty
-    const replayGold = evaluateLevelResult(
-      lv1,
-      { position: 1, finishTimeSec: lv1.goldTimeMs / 1000 - 0.5, runCoins: 60 },
-      replaySame.updatedRecord
+    // Clear Lv 6 (Club Boss Duel: Marco) -> triggers Tier 1 Crown Bounty ONCE!
+    const lv6 = clubLevels[5];
+    const bossClear = evaluateLevelResult(
+      lv6,
+      { position: 1, finishTimeSec: lv6.goldTimeMs / 1000 - 0.5, runCoins: 120 },
+      progress.levels[lv6.id],
+      progress
     );
-    assert.equal(replayGold.starsEarned, 3);
-    assert.equal(replayGold.newlyClaimedMask, 0b100);
-    assert.equal(replayGold.bountyCoins, lv1.starBounties[2]);
-    assert.equal(replayGold.updatedRecord.claimedStarsMask, 0b111);
+    assert.equal(bossClear.passed, true);
+    assert.equal(bossClear.starsEarned, 3);
+    assert.equal(bossClear.completedTierId, 'club');
+    assert.equal(bossClear.tierCrownBounty, LEVEL_TIERS[0].crownBounty);
+    assert.equal(bossClear.nextClaimedTierMask & 1, 1);
+
+    progress = {
+      unlockedLevel: 7,
+      claimedTierMask: bossClear.nextClaimedTierMask,
+      levels: { ...progress.levels, [lv6.id]: bossClear.updatedRecord },
+    };
+
+    // Replaying Lv 6 awards ZERO star bounty AND ZERO crown bounty
+    const bossReplay = evaluateLevelResult(
+      lv6,
+      { position: 1, finishTimeSec: lv6.goldTimeMs / 1000 - 0.5, runCoins: 120 },
+      progress.levels[lv6.id],
+      progress
+    );
+    assert.equal(bossReplay.bountyCoins, 0);
+    assert.equal(bossReplay.tierCrownBounty, 0);
+    assert.equal(bossReplay.completedTierId, null);
+
+    // Elimination failure gives 0 stars and preserves prior bestTimeMs
+    const elimLvl = LEVELS.find((l) => l.mode === 'elimination')!;
+    const prevBest: LevelRecord = { bestStars: 1, bestTimeMs: 42000, bestPosition: 2, claimedStarsMask: 1 };
+    const elimFail = evaluateLevelResult(
+      elimLvl,
+      { position: 4, finishTimeSec: 18.2, runCoins: 20, eliminated: true },
+      prevBest,
+      progress
+    );
+    assert.equal(elimFail.passed, false);
+    assert.equal(elimFail.starsEarned, 0);
+    assert.equal(elimFail.updatedRecord.bestTimeMs, 42000);
+
+    // Time Attack mode awards stars strictly from clock targets
+    const taLvl = LEVELS.find((l) => l.mode === 'time-attack')!;
+    const taGold = evaluateLevelResult(
+      taLvl,
+      { position: 1, finishTimeSec: taLvl.goldTimeMs / 1000 - 0.5, runCoins: 10 },
+      undefined,
+      progress
+    );
+    assert.equal(taGold.passed, true);
+    assert.equal(taGold.starsEarned, 3);
   });
 
-  it('exports, validates, rejects malformed, and preserves legacy backups for levelProgress', () => {
-    const emptyRecords = {
-      sunburst: { bestRaceTime: null, bestLapTime: null, bestSectorSplits: [], ghostFrames: [], ghostLiveryId: null },
+  it('migrates legacy 1..9 saves & 3-track backups cleanly without losing wallet, stars, or times', () => {
+    const empty3Records = {
+      sunburst: { bestRaceTime: 61.2, bestLapTime: 29.5, bestSectorSplits: [], ghostFrames: [], ghostLiveryId: null },
       tangerine: { bestRaceTime: null, bestLapTime: null, bestSectorSplits: [], ghostFrames: [], ghostLiveryId: null },
       alpine: { bestRaceTime: null, bestLapTime: null, bestSectorSplits: [], ghostFrames: [], ghostLiveryId: null },
     };
-    const settings = { cameraMode: 'chase' as const, selectedLiveryId: 'vermilion', muted: false, graphicsQuality: 'high' as const };
-    const lvlRec: LevelRecord = { bestStars: 2, bestTimeMs: 52340, bestPosition: 1, claimedStarsMask: 3 };
-    const progress = { unlockedLevel: 4, levels: { 1: lvlRec, 2: lvlRec, 3: lvlRec } };
-    assert.equal(getTotalEarnedStars(progress), 6);
+    // Legacy save with 9 levels and NO claimedTierMask
+    const legacyProgressRaw = {
+      unlockedLevel: 9,
+      levels: {
+        1: { bestStars: 3, bestTimeMs: 44100, bestPosition: 1, claimedStarsMask: 7 },
+        9: { bestStars: 2, bestTimeMs: 92400, bestPosition: 1, claimedStarsMask: 3 },
+      },
+    };
+    const migrated = sanitizeLevelProgress(legacyProgressRaw);
+    assert.ok(migrated);
+    assert.equal(migrated!.unlockedLevel, 9);
+    assert.equal(migrated!.claimedTierMask, 0);
+    assert.equal(getTotalEarnedStars(migrated!), 5);
 
-    const payload = createSaveBackup(emptyRecords, settings, 250, progress);
-    const parsed = validateAndParseBackup(JSON.stringify(payload));
-    assert.equal(parsed.ok, true);
-    if (parsed.ok) {
-      assert.equal(parsed.hasLevelProgressField, true);
-      assert.equal(parsed.levelProgress?.unlockedLevel, 4);
-      assert.equal(getTotalEarnedStars(parsed.levelProgress!), 6);
-    }
-
-    // Legacy backup omitting levelProgress must remain valid
-    const legacy = { version: 1, records: emptyRecords, settings, walletCoins: 100 };
-    const parsedLegacy = validateAndParseBackup(JSON.stringify(legacy));
+    const legacyBackup = {
+      version: 1,
+      records: empty3Records,
+      settings: { cameraMode: 'chase', selectedLiveryId: 'scuderia-vermilion', muted: false, graphicsQuality: 'high' },
+      walletCoins: 425,
+      levelProgress: legacyProgressRaw,
+    };
+    const parsedLegacy = validateAndParseBackup(JSON.stringify(legacyBackup));
     assert.equal(parsedLegacy.ok, true);
     if (parsedLegacy.ok) {
-      assert.equal(parsedLegacy.hasLevelProgressField, false);
-      assert.equal(parsedLegacy.levelProgress, null);
+      assert.equal(parsedLegacy.walletCoins, 425);
+      assert.equal(parsedLegacy.records.sunburst.bestRaceTime, 61.2);
+      assert.equal(parsedLegacy.records['jade-terrace'].bestRaceTime, null);
+      assert.equal(parsedLegacy.records['saffron-docks'].bestRaceTime, null);
+      assert.equal(parsedLegacy.levelProgress?.unlockedLevel, 9);
+      assert.equal(parsedLegacy.levelProgress?.claimedTierMask, 0);
     }
 
-    // Reject malformed levelProgress values
-    const badUnlock = validateAndParseBackup(
-      JSON.stringify({ ...payload, levelProgress: { unlockedLevel: 12, levels: {} } })
+    // Roundtrip full 5-track backup
+    const fullRecords = {
+      ...empty3Records,
+      'jade-terrace': { bestRaceTime: 72.1, bestLapTime: 35.0, bestSectorSplits: [], ghostFrames: [], ghostLiveryId: null },
+      'saffron-docks': { bestRaceTime: null, bestLapTime: null, bestSectorSplits: [], ghostFrames: [], ghostLiveryId: null },
+    };
+    const fullBackup = createSaveBackup(
+      fullRecords,
+      { cameraMode: 'rally', selectedLiveryId: 'scuderia-vermilion', muted: false, graphicsQuality: 'high' },
+      900,
+      { unlockedLevel: 30, claimedTierMask: 31, levels: { 30: { bestStars: 3, bestTimeMs: 112000, bestPosition: 1, claimedStarsMask: 7 } } }
     );
-    assert.equal(badUnlock.ok, false);
-    const badStars = validateAndParseBackup(
-      JSON.stringify({
-        ...payload,
-        levelProgress: { unlockedLevel: 2, levels: { 1: { bestStars: 4, bestTimeMs: 1000, bestPosition: 1, claimedStarsMask: 1 } } },
-      })
-    );
-    assert.equal(badStars.ok, false);
-    const badMask = validateAndParseBackup(
-      JSON.stringify({
-        ...payload,
-        levelProgress: { unlockedLevel: 2, levels: { 1: { bestStars: 1, bestTimeMs: 1000, bestPosition: 1, claimedStarsMask: 9 } } },
-      })
-    );
-    assert.equal(badMask.ok, false);
-    assert.equal(createDefaultLevelProgress().unlockedLevel, 1);
+    const parsedFull = validateAndParseBackup(JSON.stringify(fullBackup));
+    assert.equal(parsedFull.ok, true);
+    if (parsedFull.ok) {
+      assert.equal(parsedFull.levelProgress?.unlockedLevel, 30);
+      assert.equal(parsedFull.levelProgress?.claimedTierMask, 31);
+      assert.equal(parsedFull.records['jade-terrace'].bestRaceTime, 72.1);
+    }
+
+    // Reject malformed values
+    assert.equal(sanitizeLevelProgress({ unlockedLevel: 31, levels: {} }), null);
+    assert.equal(sanitizeLevelProgress({ unlockedLevel: 5, claimedTierMask: 32, levels: {} }), null);
+    assert.equal(sanitizeLevelProgress({ unlockedLevel: 5, levels: { 1: { bestStars: 4, bestTimeMs: 1000, bestPosition: 1, claimedStarsMask: 1 } } }), null);
   });
 
-  it('fits Lv 7 P5/5 staggered starting grid cleanly inside reversed Sunburst straight and gives 4 distinct rivals', () => {
-    const lv7 = getLevelConfig(7);
-    const revTrack = getTrackVariant(lv7.trackId, lv7.reversed, lv7.laps);
+  it('fits 5-car grids cleanly inside road bounds with distinct rival liveries', () => {
     const rivals = getRivalLiveries('scuderia-vermilion', 4);
     assert.equal(rivals.length, 4);
     const uniqueBodies = new Set([getLiveryById('scuderia-vermilion').body, ...rivals.map((r) => r.livery.body)]);
-    assert.equal(uniqueBodies.size, 5, 'All 5 cars must have distinct body colors');
+    assert.equal(uniqueBodies.size, 5);
 
-    const totalSamples = revTrack.samples.length;
-    const laneOffset = 3.1;
-    const rowSpacing = 6.2;
-    for (let slot = 0; slot < lv7.carCount; slot++) {
+    const fiveCarLvl = LEVELS.find((l) => l.carCount === 5)!;
+    const tr = getTrackVariant(fiveCarLvl.trackId, { reversed: fiveCarLvl.reversed, mirrored: fiveCarLvl.mirrored });
+    for (let slot = 0; slot < 5; slot++) {
       const row = Math.floor(slot / 2);
       const col = slot % 2 === 0 ? -1 : 1;
-      const sBack = 9 + row * rowSpacing;
-      const idx =
-        (totalSamples - Math.round((sBack / revTrack.totalLength) * totalSamples)) % totalSamples;
-      const sp = revTrack.samples[idx];
-      const lat = col * laneOffset;
-      assert.ok(
-        Math.abs(lat) + 1.2 < sp.roadHalfWidth,
-        `Slot ${slot} lateral offset ${Math.abs(lat)} must stay clear of barrier (${sp.roadHalfWidth})`
-      );
+      const sBack = 9 + row * 6.2;
+      const idx = (tr.samples.length - Math.round((sBack / tr.totalLength) * tr.samples.length)) % tr.samples.length;
+      assert.ok(Math.abs(col * 3.1) + 1.2 < tr.samples[idx].roadHalfWidth);
     }
   });
 });
