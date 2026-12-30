@@ -179,6 +179,7 @@ export const TIER_BOSSES: Record<LevelTierId, BossConfig> = {
     id: 'boss-marco',
     name: 'MARCO',
     title: 'Alpine Ace',
+    carModelId: 'bavaria-m4c',
     livery: {
       id: 'boss-marco-alpine',
       name: 'Glacier Slate',
@@ -192,6 +193,7 @@ export const TIER_BOSSES: Record<LevelTierId, BossConfig> = {
     id: 'boss-kenji',
     name: 'KENJI',
     title: 'Jade Shogun',
+    carModelId: 'kuro-s15z',
     livery: {
       id: 'boss-kenji-jade',
       name: 'Bamboo Lacquer',
@@ -205,6 +207,7 @@ export const TIER_BOSSES: Record<LevelTierId, BossConfig> = {
     id: 'boss-nadia',
     name: 'NADIA',
     title: 'Harbor Queen',
+    carModelId: 'vipera-c8r',
     livery: {
       id: 'boss-nadia-docks',
       name: 'Saffron Signal',
@@ -218,6 +221,7 @@ export const TIER_BOSSES: Record<LevelTierId, BossConfig> = {
     id: 'boss-viktor',
     name: 'VIKTOR',
     title: 'Glacier Titan',
+    carModelId: 'toro-v12',
     livery: {
       id: 'boss-viktor-glacier',
       name: 'Alpenglow Crimson',
@@ -231,6 +235,7 @@ export const TIER_BOSSES: Record<LevelTierId, BossConfig> = {
     id: 'boss-helena',
     name: 'HELENA',
     title: 'Grand Champion',
+    carModelId: 'molsheim-w16',
     livery: {
       id: 'boss-helena-legend',
       name: 'Crown Obsidian',

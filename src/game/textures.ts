@@ -276,6 +276,9 @@ export function createCoinShadowTexture(): THREE.CanvasTexture {
 export interface TrackTextureSet {
   asphaltMap: THREE.CanvasTexture;
   asphaltBump: THREE.CanvasTexture;
+  asphaltRoughness: THREE.CanvasTexture;
+  guardrailMap: THREE.CanvasTexture;
+  showroomFloorMap: THREE.CanvasTexture;
   gravelMap: THREE.CanvasTexture;
   terrainMap: THREE.CanvasTexture;
   curbMap: THREE.CanvasTexture;
@@ -382,6 +385,83 @@ export function createTrackTextures(
     bctx.fillRect(rand() * 256, rand() * 256, 1.5, 1.5);
   }
   const asphaltBump = track(finalizeTexture(bc, { srgb: false, anisotropy: maxAnisotropy }));
+
+  // 1b. PBR asphalt roughness map: worn rubber grooves slightly specular (~0.56), shoulders matte (~0.95)
+  const [rc, rctx] = makeCanvas(256, 256);
+  const rGrad = rctx.createLinearGradient(0, 0, 256, 0);
+  rGrad.addColorStop(0.0, 'rgb(242,242,242)');
+  rGrad.addColorStop(0.14, 'rgb(225,225,225)');
+  rGrad.addColorStop(0.28, 'rgb(148,148,148)');
+  rGrad.addColorStop(0.36, 'rgb(170,170,170)');
+  rGrad.addColorStop(0.50, 'rgb(224,224,224)');
+  rGrad.addColorStop(0.64, 'rgb(170,170,170)');
+  rGrad.addColorStop(0.72, 'rgb(148,148,148)');
+  rGrad.addColorStop(0.86, 'rgb(225,225,225)');
+  rGrad.addColorStop(1.0, 'rgb(242,242,242)');
+  rctx.fillStyle = rGrad;
+  rctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 4200; i++) {
+    const v = Math.floor(135 + rand() * 98);
+    rctx.fillStyle = `rgba(${v},${v},${v},0.32)`;
+    rctx.fillRect(rand() * 256, rand() * 256, 1.8, 1.8);
+  }
+  const asphaltRoughness = track(finalizeTexture(rc, { srgb: false, anisotropy: maxAnisotropy }));
+
+  // 1c. Corrugated steel W-beam guardrail shading map
+  const [grc, grctx] = makeCanvas(256, 128);
+  const grGrad = grctx.createLinearGradient(0, 0, 0, 128);
+  grGrad.addColorStop(0.0, '#D8DCE2');
+  grGrad.addColorStop(0.18, '#F6F8FB');
+  grGrad.addColorStop(0.34, '#9BA2AD');
+  grGrad.addColorStop(0.50, '#E8ECF2');
+  grGrad.addColorStop(0.66, '#8F96A2');
+  grGrad.addColorStop(0.84, '#F0F3F7');
+  grGrad.addColorStop(1.0, '#9DA4B0');
+  grctx.fillStyle = grGrad;
+  grctx.fillRect(0, 0, 256, 128);
+  // Subtle bolted vertical splice seams
+  grctx.fillStyle = 'rgba(23,26,33,0.18)';
+  for (let x = 0; x < 256; x += 64) {
+    grctx.fillRect(x, 0, 3, 128);
+    grctx.beginPath();
+    grctx.arc(x + 9, 44, 3, 0, Math.PI * 2);
+    grctx.arc(x + 9, 84, 3, 0, Math.PI * 2);
+    grctx.fill();
+  }
+  const guardrailMap = track(finalizeTexture(grc, { srgb: true, repeatX: 1, repeatY: 1, anisotropy: maxAnisotropy }));
+
+  // 1d. Ceramic studio turntable floor rings for 3D Car Showroom
+  const [sfc, sfctx] = makeCanvas(512, 512);
+  const sfBg = sfctx.createRadialGradient(256, 256, 20, 256, 256, 256);
+  sfBg.addColorStop(0.0, '#FFFDF8');
+  sfBg.addColorStop(0.58, '#F4EFE4');
+  sfBg.addColorStop(0.88, '#E7DFCE');
+  sfBg.addColorStop(1.0, '#D6CCB8');
+  sfctx.fillStyle = sfBg;
+  sfctx.fillRect(0, 0, 512, 512);
+  // Concentric brushed precision grooves
+  sfctx.strokeStyle = 'rgba(23,26,33,0.10)';
+  sfctx.lineWidth = 2;
+  for (const r of [90, 148, 202, 240]) {
+    sfctx.beginPath();
+    sfctx.arc(256, 256, r, 0, Math.PI * 2);
+    sfctx.stroke();
+  }
+  // Degree calibration ticks around outer plinth ring
+  sfctx.save();
+  sfctx.translate(256, 256);
+  for (let i = 0; i < 48; i++) {
+    const a = (i / 48) * Math.PI * 2;
+    const major = i % 4 === 0;
+    sfctx.strokeStyle = major ? 'rgba(230,57,46,0.65)' : 'rgba(23,26,33,0.18)';
+    sfctx.lineWidth = major ? 3 : 1.5;
+    sfctx.beginPath();
+    sfctx.moveTo(Math.cos(a) * (major ? 222 : 229), Math.sin(a) * (major ? 222 : 229));
+    sfctx.lineTo(Math.cos(a) * 239, Math.sin(a) * 239);
+    sfctx.stroke();
+  }
+  sfctx.restore();
+  const showroomFloorMap = track(finalizeTexture(sfc, { srgb: true, wrap: THREE.ClampToEdgeWrapping, anisotropy: maxAnisotropy }));
 
   // 2. Gravel / sandstone runoff shoulder texture with organic grain
   const [gc, gctx] = makeCanvas(256, 256);
@@ -676,6 +756,9 @@ export function createTrackTextures(
   return {
     asphaltMap,
     asphaltBump,
+    asphaltRoughness,
+    guardrailMap,
+    showroomFloorMap,
     gravelMap,
     terrainMap,
     curbMap,

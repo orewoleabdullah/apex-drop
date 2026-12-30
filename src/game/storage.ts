@@ -1,4 +1,21 @@
-import type { CameraMode, GraphicsQuality, LevelProgressState, LevelRecord, SavedTrackRecord, TrackId } from './types';
+import {
+  attemptCarPurchase,
+  DEFAULT_CAR_ID,
+  getCarById,
+  sanitizeCarPaints,
+  sanitizeEquippedCarId,
+  sanitizeOwnedCarIds,
+  type PurchaseCarResult,
+} from './cars';
+import type {
+  CameraMode,
+  CarModelId,
+  GraphicsQuality,
+  LevelProgressState,
+  LevelRecord,
+  SavedTrackRecord,
+  TrackId,
+} from './types';
 
 const STORAGE_PREFIX = 'apex_drop_3d_v1_';
 const TRACK_IDS: readonly TrackId[] = ['sunburst', 'tangerine', 'alpine', 'jade-terrace', 'saffron-docks'];
@@ -261,6 +278,7 @@ export function getTotalEarnedStars(state: LevelProgressState): number {
 export function clearAllTrackRecords(options?: {
   resetWallet?: boolean;
   resetLevels?: boolean;
+  resetGarage?: boolean;
 }): Record<TrackId, SavedTrackRecord> {
   for (const id of TRACK_IDS) {
     storageRemove(STORAGE_PREFIX + id);
@@ -270,6 +288,11 @@ export function clearAllTrackRecords(options?: {
   }
   if (options?.resetLevels) {
     storageRemove(LEVEL_PROGRESS_KEY);
+  }
+  if (options?.resetGarage) {
+    storageRemove(OWNED_CARS_KEY);
+    storageRemove(EQUIPPED_CAR_KEY);
+    storageRemove(CAR_PAINTS_KEY);
   }
   return {
     sunburst: cloneEmptyRecord(),
@@ -331,6 +354,89 @@ const LEGACY_LIVERY_MAP: Record<string, string> = {
   'pearl-white': 'ceramic-ivory',
 };
 
+const OWNED_CARS_KEY = STORAGE_PREFIX + 'owned_cars';
+const EQUIPPED_CAR_KEY = STORAGE_PREFIX + 'equipped_car';
+const CAR_PAINTS_KEY = STORAGE_PREFIX + 'car_paints';
+
+export function loadOwnedCarIds(): CarModelId[] {
+  const raw = storageGet(OWNED_CARS_KEY);
+  if (!raw) return [DEFAULT_CAR_ID];
+  try {
+    return sanitizeOwnedCarIds(JSON.parse(raw));
+  } catch {
+    return [DEFAULT_CAR_ID];
+  }
+}
+
+export function saveOwnedCarIds(ids: readonly string[]): CarModelId[] {
+  const clean = sanitizeOwnedCarIds(ids);
+  storageSet(OWNED_CARS_KEY, JSON.stringify(clean));
+  return clean;
+}
+
+export function loadEquippedCarId(ownedCarIds?: readonly string[]): CarModelId {
+  const owned = ownedCarIds ? sanitizeOwnedCarIds(ownedCarIds) : loadOwnedCarIds();
+  const raw = storageGet(EQUIPPED_CAR_KEY);
+  return sanitizeEquippedCarId(raw, owned);
+}
+
+export function saveEquippedCarId(carId: string, ownedCarIds?: readonly string[]): CarModelId {
+  const owned = ownedCarIds ? sanitizeOwnedCarIds(ownedCarIds) : loadOwnedCarIds();
+  const clean = sanitizeEquippedCarId(carId, owned);
+  storageSet(EQUIPPED_CAR_KEY, clean);
+  return clean;
+}
+
+export function loadCarPaints(): Record<string, string> {
+  const raw = storageGet(CAR_PAINTS_KEY);
+  if (!raw) return {};
+  try {
+    return sanitizeCarPaints(JSON.parse(raw));
+  } catch {
+    return {};
+  }
+}
+
+export function saveCarPaints(paints: Record<string, string>): Record<string, string> {
+  const clean = sanitizeCarPaints(paints);
+  storageSet(CAR_PAINTS_KEY, JSON.stringify(clean));
+  return clean;
+}
+
+export function setCarPaintChoice(carId: CarModelId, paintId: string): Record<string, string> {
+  const next = { ...loadCarPaints(), [carId]: paintId };
+  return saveCarPaints(next);
+}
+
+export function purchaseCarAtomic(carId: string): PurchaseCarResult {
+  const currentWallet = getWalletCoins();
+  const currentOwned = loadOwnedCarIds();
+  const currentEquipped = loadEquippedCarId(currentOwned);
+  const result = attemptCarPurchase(carId, currentWallet, currentOwned, currentEquipped);
+  if (!result.ok) {
+    return result;
+  }
+  const spec = getCarById(result.equippedCarId);
+  const spend = spendCoins(spec.price);
+  if (!spend.ok) {
+    return {
+      ok: false,
+      reason: 'insufficient-funds',
+      walletCoins: spend.balance,
+      ownedCarIds: currentOwned,
+      equippedCarId: currentEquipped,
+    };
+  }
+  const savedOwned = saveOwnedCarIds(result.ownedCarIds);
+  const savedEquipped = saveEquippedCarId(result.equippedCarId, savedOwned);
+  return {
+    ok: true,
+    walletCoins: spend.balance,
+    ownedCarIds: savedOwned,
+    equippedCarId: savedEquipped,
+  };
+}
+
 export function loadSelectedLiveryId(): string {
   const raw = storageGet(STORAGE_PREFIX + 'livery');
   if (!raw) return 'scuderia-vermilion';
@@ -386,6 +492,9 @@ export interface SaveBackupPayload {
   exportedAt: string;
   walletCoins: number;
   levelProgress?: LevelProgressState;
+  ownedCarIds?: CarModelId[];
+  equippedCarId?: CarModelId;
+  carPaints?: Record<string, string>;
   records: Record<TrackId, Omit<SavedTrackRecord, 'ghostFrames'>>;
   ghosts: Record<TrackId, SavedTrackRecord['ghostFrames']>;
   settings: {
@@ -400,7 +509,12 @@ export function createSaveBackup(
   records: Record<TrackId, SavedTrackRecord>,
   settings: SaveBackupPayload['settings'],
   walletCoins: number = getWalletCoins(),
-  levelProgress: LevelProgressState = loadLevelProgress()
+  levelProgress: LevelProgressState = loadLevelProgress(),
+  garage?: {
+    ownedCarIds?: readonly string[];
+    equippedCarId?: string;
+    carPaints?: Record<string, string>;
+  }
 ): SaveBackupPayload {
   const outRecords = {} as SaveBackupPayload['records'];
   const outGhosts = {} as SaveBackupPayload['ghosts'];
@@ -414,11 +528,17 @@ export function createSaveBackup(
     };
     outGhosts[id] = rec.ghostFrames.slice(0, 1200);
   }
+  const ownedClean = sanitizeOwnedCarIds(garage?.ownedCarIds ?? loadOwnedCarIds());
+  const equippedClean = sanitizeEquippedCarId(garage?.equippedCarId ?? loadEquippedCarId(ownedClean), ownedClean);
+  const paintsClean = sanitizeCarPaints(garage?.carPaints ?? loadCarPaints());
   return {
     version: 1,
     exportedAt: new Date().toISOString(),
     walletCoins: sanitizeWalletCoins(walletCoins),
     levelProgress: sanitizeLevelProgress(levelProgress) ?? createDefaultLevelProgress(),
+    ownedCarIds: ownedClean,
+    equippedCarId: equippedClean,
+    carPaints: paintsClean,
     records: outRecords,
     ghosts: outGhosts,
     settings: { ...settings },
@@ -432,6 +552,10 @@ export interface ParsedBackupResult {
   hasWalletField: boolean;
   levelProgress: LevelProgressState | null;
   hasLevelProgressField: boolean;
+  ownedCarIds: CarModelId[] | null;
+  equippedCarId: CarModelId | null;
+  carPaints: Record<string, string> | null;
+  hasGarageFields: boolean;
   settings: Partial<SaveBackupPayload['settings']>;
   importedTrackCount: number;
   importedGhostCount: number;
@@ -542,6 +666,33 @@ export function validateAndParseBackup(rawJson: string): ParsedBackupResult | Pa
     }
   }
 
+  let ownedCarIds: CarModelId[] | null = null;
+  let equippedCarId: CarModelId | null = null;
+  let carPaints: Record<string, string> | null = null;
+  let hasGarageFields = false;
+  if (obj.ownedCarIds !== undefined) {
+    if (!Array.isArray(obj.ownedCarIds)) {
+      return { ok: false, error: 'Invalid "ownedCarIds" value (expected an array).' };
+    }
+    ownedCarIds = sanitizeOwnedCarIds(obj.ownedCarIds);
+    hasGarageFields = true;
+  }
+  if (obj.equippedCarId !== undefined) {
+    if (typeof obj.equippedCarId !== 'string') {
+      return { ok: false, error: 'Invalid "equippedCarId" value (expected a string).' };
+    }
+    const checkOwned = ownedCarIds ?? [DEFAULT_CAR_ID];
+    equippedCarId = sanitizeEquippedCarId(obj.equippedCarId, checkOwned);
+    hasGarageFields = true;
+  }
+  if (obj.carPaints !== undefined) {
+    if (!obj.carPaints || typeof obj.carPaints !== 'object' || Array.isArray(obj.carPaints)) {
+      return { ok: false, error: 'Invalid "carPaints" object in backup.' };
+    }
+    carPaints = sanitizeCarPaints(obj.carPaints);
+    hasGarageFields = true;
+  }
+
   return {
     ok: true,
     records: outRecords,
@@ -549,6 +700,10 @@ export function validateAndParseBackup(rawJson: string): ParsedBackupResult | Pa
     hasWalletField,
     levelProgress,
     hasLevelProgressField,
+    ownedCarIds,
+    equippedCarId,
+    carPaints,
+    hasGarageFields,
     settings,
     importedTrackCount,
     importedGhostCount,
@@ -558,7 +713,12 @@ export function validateAndParseBackup(rawJson: string): ParsedBackupResult | Pa
 export function flushAllRecordsAndSettings(
   records: Record<TrackId, SavedTrackRecord>,
   settings: SaveBackupPayload['settings'],
-  walletCoins?: number
+  walletCoins?: number,
+  garage?: {
+    ownedCarIds?: readonly string[];
+    equippedCarId?: string;
+    carPaints?: Record<string, string>;
+  }
 ): void {
   for (const id of TRACK_IDS) {
     saveTrackRecord(id, records[id]);
@@ -569,6 +729,15 @@ export function flushAllRecordsAndSettings(
   saveGraphicsQuality(settings.graphicsQuality);
   if (walletCoins !== undefined) {
     setWalletCoins(walletCoins);
+  }
+  if (garage?.ownedCarIds) {
+    const savedOwned = saveOwnedCarIds(garage.ownedCarIds);
+    if (garage.equippedCarId) {
+      saveEquippedCarId(garage.equippedCarId, savedOwned);
+    }
+  }
+  if (garage?.carPaints) {
+    saveCarPaints(garage.carPaints);
   }
 }
 

@@ -1,4 +1,29 @@
-import type { BoostTier } from './types';
+import type { BoostTier, EngineAudioProfile } from './types';
+
+interface ProfileSynthParams {
+  baseMin: number;
+  rpmSpan: number;
+  harmRatio: number;
+  subRatio: number;
+  wave1: OscillatorType;
+  wave2: OscillatorType;
+  filterBase: number;
+  filterSpan: number;
+  filterQ: number;
+  turboChirp?: boolean;
+  liftOffPop?: boolean;
+}
+
+const AUDIO_PROFILES: Record<EngineAudioProfile, ProfileSynthParams> = {
+  turbo4: { baseMin: 56, rpmSpan: 112, harmRatio: 2.0, subRatio: 0.5, wave1: 'triangle', wave2: 'sawtooth', filterBase: 280, filterSpan: 980, filterQ: 3.2, turboChirp: true },
+  inline6: { baseMin: 68, rpmSpan: 142, harmRatio: 1.5, subRatio: 0.5, wave1: 'triangle', wave2: 'sawtooth', filterBase: 320, filterSpan: 1180, filterQ: 2.8 },
+  turbo6: { baseMin: 64, rpmSpan: 136, harmRatio: 1.5, subRatio: 0.5, wave1: 'sawtooth', wave2: 'triangle', filterBase: 340, filterSpan: 1320, filterQ: 3.8, turboChirp: true, liftOffPop: true },
+  flat6: { baseMin: 74, rpmSpan: 168, harmRatio: 1.498, subRatio: 0.75, wave1: 'sawtooth', wave2: 'square', filterBase: 380, filterSpan: 1500, filterQ: 4.1 },
+  v8muscle: { baseMin: 44, rpmSpan: 96, harmRatio: 1.333, subRatio: 0.5, wave1: 'sawtooth', wave2: 'triangle', filterBase: 210, filterSpan: 860, filterQ: 2.6, liftOffPop: true },
+  v12exotic: { baseMin: 92, rpmSpan: 225, harmRatio: 1.5, subRatio: 1.0, wave1: 'sawtooth', wave2: 'sawtooth', filterBase: 460, filterSpan: 1920, filterQ: 4.6, liftOffPop: true },
+  flatplaneV8: { baseMin: 82, rpmSpan: 195, harmRatio: 2.005, subRatio: 1.0, wave1: 'sawtooth', wave2: 'triangle', filterBase: 420, filterSpan: 1750, filterQ: 4.2, liftOffPop: true },
+  w16quad: { baseMin: 58, rpmSpan: 132, harmRatio: 1.25, subRatio: 0.5, wave1: 'sawtooth', wave2: 'sawtooth', filterBase: 290, filterSpan: 1450, filterQ: 3.4, turboChirp: true },
+};
 
 export class ProceduralAudio {
   private ctx: AudioContext | null = null;
@@ -10,11 +35,22 @@ export class ProceduralAudio {
   private screechGain: GainNode | null = null;
   private screechFilter: BiquadFilterNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private activeProfile: EngineAudioProfile = 'turbo4';
   private muted = false;
   private unlocked = false;
   private lastKerbTick = 0;
   private lastWallTick = 0;
   private lastSlickTick = 0;
+
+  setEngineProfile(profile: EngineAudioProfile): void {
+    this.activeProfile = profile;
+    if (this.engineOsc1 && this.engineOsc2 && this.engineFilter) {
+      const p = AUDIO_PROFILES[profile];
+      this.engineOsc1.type = p.wave1;
+      this.engineOsc2.type = p.wave2;
+      this.engineFilter.Q.value = p.filterQ;
+    }
+  }
 
   isMuted(): boolean {
     return this.muted;
@@ -162,16 +198,21 @@ export class ProceduralAudio {
         return;
       }
 
-    // Simulated gear RPM curve
+    // Simulated gear RPM curve tailored to active engine audio profile
+    const prof = AUDIO_PROFILES[this.activeProfile];
     const kmh = speed * 0.36;
     const gearMin = [0, 0, 38, 76, 118, 160][gear] ?? 0;
     const gearMax = [45, 45, 86, 130, 174, 260][gear] ?? 220;
     const rpmNorm = Math.max(0.12, Math.min(1.15, (kmh - gearMin) / Math.max(25, gearMax - gearMin)));
-    const baseFreq = 56 + rpmNorm * 112 + (boosting ? 38 : 0);
+    const baseFreq = prof.baseMin + rpmNorm * prof.rpmSpan + (boosting ? 38 : 0);
 
     this.engineOsc1.frequency.setTargetAtTime(baseFreq, t, 0.04);
-    this.engineOsc2.frequency.setTargetAtTime(baseFreq * 1.99, t, 0.04);
-    this.engineFilter.frequency.setTargetAtTime(280 + rpmNorm * 980 + (boosting ? 800 : 0), t, 0.05);
+    this.engineOsc2.frequency.setTargetAtTime(baseFreq * prof.harmRatio, t, 0.04);
+    this.engineFilter.frequency.setTargetAtTime(
+      prof.filterBase + rpmNorm * prof.filterSpan + (boosting ? 800 : 0),
+      t,
+      0.05
+    );
     this.engineGain.gain.setTargetAtTime(0.08 + Math.min(0.11, speed / 4200), t, 0.06);
 
     // Tire screech mapped to lateral slip velocity
@@ -652,6 +693,153 @@ export class ProceduralAudio {
         osc.start(start);
         osc.stop(start + 0.56);
       });
+    } catch {
+      // Ignore
+    }
+  }
+
+  playRevPreview(profile: EngineAudioProfile): void {
+    try {
+      this.unlock();
+      if (!this.ctx || !this.masterGain || this.muted) return;
+      if (this.ctx.state === 'suspended') {
+        void this.ctx.resume().catch(() => {});
+      }
+      const p = AUDIO_PROFILES[profile];
+      const t = this.ctx.currentTime;
+      const osc1 = this.ctx.createOscillator();
+      const osc2 = this.ctx.createOscillator();
+      const osc2Gain = this.ctx.createGain();
+      const filter = this.ctx.createBiquadFilter();
+      const gain = this.ctx.createGain();
+
+      osc1.type = p.wave1;
+      osc2.type = p.wave2;
+      osc2Gain.gain.value = 0.34;
+      filter.type = 'lowpass';
+      filter.Q.value = p.filterQ;
+
+      const idleF = p.baseMin * 1.1;
+      const peakF = p.baseMin + p.rpmSpan * 1.05;
+      osc1.frequency.setValueAtTime(idleF, t);
+      osc1.frequency.exponentialRampToValueAtTime(peakF, t + 0.36);
+      osc1.frequency.exponentialRampToValueAtTime(idleF * 1.45, t + 0.62);
+      osc1.frequency.exponentialRampToValueAtTime(peakF * 0.92, t + 0.92);
+      osc1.frequency.exponentialRampToValueAtTime(idleF, t + 1.38);
+
+      osc2.frequency.setValueAtTime(idleF * p.harmRatio, t);
+      osc2.frequency.exponentialRampToValueAtTime(peakF * p.harmRatio, t + 0.36);
+      osc2.frequency.exponentialRampToValueAtTime(idleF * 1.45 * p.harmRatio, t + 0.62);
+      osc2.frequency.exponentialRampToValueAtTime(peakF * 0.92 * p.harmRatio, t + 0.92);
+      osc2.frequency.exponentialRampToValueAtTime(idleF * p.harmRatio, t + 1.38);
+
+      filter.frequency.setValueAtTime(p.filterBase, t);
+      filter.frequency.exponentialRampToValueAtTime(p.filterBase + p.filterSpan * 1.25, t + 0.36);
+      filter.frequency.exponentialRampToValueAtTime(p.filterBase * 1.4, t + 0.62);
+      filter.frequency.exponentialRampToValueAtTime(p.filterBase + p.filterSpan * 1.05, t + 0.92);
+      filter.frequency.exponentialRampToValueAtTime(p.filterBase, t + 1.38);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.22, t + 0.06);
+      gain.gain.setValueAtTime(0.20, t + 0.92);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 1.42);
+
+      osc1.connect(filter);
+      osc2.connect(osc2Gain);
+      osc2Gain.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.masterGain);
+
+      osc1.start(t);
+      osc2.start(t);
+      osc1.stop(t + 1.46);
+      osc2.stop(t + 1.46);
+
+      // Turbo blow-off chirp on lift-off
+      if (p.turboChirp && this.noiseBuffer) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.Q.value = 4.2;
+        bp.frequency.setValueAtTime(2800, t + 0.96);
+        bp.frequency.exponentialRampToValueAtTime(1400, t + 1.22);
+        const cg = this.ctx.createGain();
+        cg.gain.setValueAtTime(0.001, t + 0.94);
+        cg.gain.linearRampToValueAtTime(0.09, t + 0.98);
+        cg.gain.exponentialRampToValueAtTime(0.001, t + 1.24);
+        src.connect(bp);
+        bp.connect(cg);
+        cg.connect(this.masterGain);
+        src.start(t + 0.94);
+        src.stop(t + 1.26);
+      }
+
+      // Exotic exhaust crackle / lift-off pops
+      if (p.liftOffPop && this.noiseBuffer) {
+        [0.98, 1.07, 1.18].forEach((offset) => {
+          if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+          const pSrc = this.ctx.createBufferSource();
+          pSrc.buffer = this.noiseBuffer;
+          const lp = this.ctx.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.value = 620;
+          const pg = this.ctx.createGain();
+          pg.gain.setValueAtTime(0.14, t + offset);
+          pg.gain.exponentialRampToValueAtTime(0.001, t + offset + 0.055);
+          pSrc.connect(lp);
+          lp.connect(pg);
+          pg.connect(this.masterGain);
+          pSrc.start(t + offset);
+          pSrc.stop(t + offset + 0.06);
+        });
+      }
+    } catch {
+      // Ignore audio errors
+    }
+  }
+
+  playPurchaseConfirm(): void {
+    try {
+      this.unlock();
+      if (!this.ctx || !this.masterGain || this.muted) return;
+      const t = this.ctx.currentTime;
+      const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51];
+      notes.forEach((freq, i) => {
+        if (!this.ctx || !this.masterGain) return;
+        const start = t + i * 0.065;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = i % 2 === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.14, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.42);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(start);
+        osc.stop(start + 0.45);
+      });
+    } catch {
+      // Ignore
+    }
+  }
+
+  playEquipCar(): void {
+    try {
+      this.unlock();
+      if (!this.ctx || !this.masterGain || this.muted) return;
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(420, t);
+      osc.frequency.setValueAtTime(640, t + 0.055);
+      gain.gain.setValueAtTime(0.12, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.18);
     } catch {
       // Ignore
     }

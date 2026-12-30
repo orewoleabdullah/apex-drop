@@ -5,12 +5,13 @@
  */
 import { awaitFontsReady } from './assets';
 import { LOGO_BADGE_SVG } from './logo';
+import { getCarById, resolveCarPaint } from '../game/cars';
 import { getModeBadgeLabel } from '../game/levels';
 import { getLiveryById } from '../game/liveries';
 import { formatDelta, formatTime } from '../game/storage';
 import { getTrackVariant, toMinimapPoint } from '../game/tracks';
 import { TOKENS, TRACK_SWATCHES } from '../theme/tokens';
-import type { HudSnapshot, LevelMode, TrackId, TrackLayoutTag } from '../game/types';
+import type { CarClass, HudSnapshot, LevelMode, TrackId, TrackLayoutTag } from '../game/types';
 
 export type LapCardFormat = 'card' | 'story';
 
@@ -46,6 +47,8 @@ export interface LapCardData {
   topSpeedKmh?: number | null;
   driftBoostCount?: number | null;
   carLivery: LapCardLivery;
+  carName?: string;
+  carClass?: CarClass;
   driverTag?: string;
   dateLabel: string;
   shareHost: string;
@@ -190,7 +193,17 @@ export function buildLapCardFilename(data: LapCardData, format: LapCardFormat): 
 export function buildLapCardDataFromHud(hud: HudSnapshot, driverTag = ''): LapCardData {
   const track = getTrackVariant(hud.trackId, { reversed: hud.isReversed, mirrored: hud.isMirrored });
   const playerRow = hud.standings.find((r) => r.isPlayer);
-  const livery = playerRow?.livery ?? getLiveryById(hud.selectedLiveryId);
+  const carSpec = getCarById(playerRow?.carModelId ?? hud.equippedCarId);
+  const chosenPaint = resolveCarPaint(carSpec.id, hud.carPaints[carSpec.id]);
+  const fallbackLivery = getLiveryById(hud.selectedLiveryId);
+  const livery = playerRow?.livery ?? {
+    id: chosenPaint.id,
+    name: chosenPaint.name,
+    body: chosenPaint.body,
+    stripe: chosenPaint.stripe,
+    accent: chosenPaint.accent,
+    number: chosenPaint.number || fallbackLivery.number,
+  };
   const isTimeTrial = hud.mode === 'timetrial';
   const totalTimeSec = playerRow?.finishTime ?? hud.raceTime;
   const bestLapSec = hud.bestLapTime ?? totalTimeSec;
@@ -247,6 +260,8 @@ export function buildLapCardDataFromHud(hud: HudSnapshot, driverTag = ''): LapCa
       number: livery.number,
       name: livery.name,
     },
+    carName: carSpec.name,
+    carClass: carSpec.carClass,
     driverTag: sanitizeDriverTag(driverTag).trim() || undefined,
     dateLabel: formatPosterDate(),
     shareHost: resolveShareHost(),
@@ -682,16 +697,31 @@ function drawCircuitPlate(
   const carCenterY = y + h - 46 * carScale;
   drawDieCastCar(ctx, data.carLivery, carCenterX, carCenterY, 0.92 * carScale, -0.22);
 
-  // Livery name & number caption bottom-left
+  // Vehicle Showroom Name, Class tag & number caption bottom-left
   ctx.textAlign = 'left';
   ctx.textBaseline = 'bottom';
+  const carCaption = data.carName
+    ? `#${data.carLivery.number}  ${data.carName.toUpperCase()}`
+    : `#${data.carLivery.number}  ${(data.carLivery.name || 'ENAMEL EDITION').toUpperCase()}`;
   ctx.fillStyle = TOKENS.ink;
   ctx.font = `800 ${Math.round(13 * labelScale)}px "Space Grotesk", "Plus Jakarta Sans", sans-serif`;
-  ctx.fillText(
-    `#${data.carLivery.number}  ${(data.carLivery.name || 'ENAMEL EDITION').toUpperCase()}`,
-    x + Math.round(18 * labelScale),
-    y + h - Math.round(16 * labelScale)
-  );
+  ctx.fillText(carCaption, x + Math.round(18 * labelScale), y + h - Math.round(16 * labelScale));
+
+  if (data.carClass) {
+    const classLabel = data.carClass;
+    ctx.font = `800 ${Math.round(10 * labelScale)}px "JetBrains Mono", ui-monospace, monospace`;
+    const tagW = Math.round(ctx.measureText(classLabel).width + 14 * labelScale);
+    const tagH = Math.round(18 * labelScale);
+    const tagX = x + Math.round(18 * labelScale);
+    const tagY = y + h - Math.round(37 * labelScale) - tagH;
+    roundedRectPath(ctx, tagX, tagY, tagW, tagH, 4 * labelScale);
+    ctx.fillStyle = TOKENS.ink;
+    ctx.fill();
+    ctx.fillStyle = TOKENS.ivory;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(classLabel, tagX + tagW / 2, tagY + tagH / 2 + 0.5);
+  }
 
   ctx.restore();
 }
@@ -1119,10 +1149,22 @@ function renderCardLayout(
   ctx.lineTo(leftX + leftW, slipTop);
   ctx.stroke();
 
-  let rowY = slipTop + 28;
-  const rowGap = 28;
+  let rowY = slipTop + 26;
+  const rowGap = 25;
   drawTimingRow(ctx, 'Circuit', data.trackName, leftX, rowY, leftW);
   rowY += rowGap;
+  if (data.carName) {
+    drawTimingRow(
+      ctx,
+      'Vehicle',
+      data.carClass ? `${data.carName} · ${data.carClass}` : data.carName,
+      leftX,
+      rowY,
+      leftW,
+      { fontSize: 12 }
+    );
+    rowY += rowGap;
+  }
 
   if (data.sectorDeltas.length > 0) {
     const sectorStr = data.sectorDeltas
@@ -1307,10 +1349,22 @@ function renderStoryLayout(
   ctx.lineTo(W - M, slipTop);
   ctx.stroke();
 
-  let rowY = slipTop + 54;
-  const rowGap = 54;
+  let rowY = slipTop + 50;
+  const rowGap = 48;
   drawTimingRow(ctx, 'Circuit', data.trackName, M, rowY, CW, { fontSize: 22, labelSize: 17 });
   rowY += rowGap;
+  if (data.carName) {
+    drawTimingRow(
+      ctx,
+      'Vehicle',
+      data.carClass ? `${data.carName} · ${data.carClass}` : data.carName,
+      M,
+      rowY,
+      CW,
+      { fontSize: 20, labelSize: 17 }
+    );
+    rowY += rowGap;
+  }
   drawTimingRow(
     ctx,
     'Mode',

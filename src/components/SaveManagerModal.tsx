@@ -16,6 +16,7 @@ import {
   type ParsedBackupResult,
   type SaveBackupPayload,
 } from '../game/storage';
+import { CARS } from '../game/cars';
 import { TOTAL_LEVEL_COUNT, TOTAL_MAX_STARS } from '../game/levels';
 import { TRACKS } from '../game/tracks';
 import type { GraphicsQuality, HudSnapshot } from '../game/types';
@@ -29,7 +30,7 @@ interface SaveManagerModalProps {
   onSetGraphicsQuality: (quality: GraphicsQuality) => void;
   onExportBackup: () => SaveBackupPayload;
   onImportBackup: (parsed: ParsedBackupResult) => void;
-  onResetAllRecords: (resetWallet: boolean, resetLevels: boolean) => void;
+  onResetAllRecords: (resetWallet: boolean, resetLevels: boolean, resetGarage: boolean) => void;
 }
 
 export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
@@ -44,6 +45,7 @@ export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [resetWalletToo, setResetWalletToo] = useState(false);
   const [resetLevelsToo, setResetLevelsToo] = useState(false);
+  const [resetGarageToo, setResetGarageToo] = useState(false);
   const [showPasteBox, setShowPasteBox] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
@@ -78,11 +80,14 @@ export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
     setShowPasteBox(false);
     const levelSummary =
       result.hasLevelProgressField && result.levelProgress
-        ? `, and level progress (Lv ${result.levelProgress.unlockedLevel}/${TOTAL_LEVEL_COUNT}, ${getTotalEarnedStars(result.levelProgress)}/${TOTAL_MAX_STARS} ★)`
+        ? `, level progress (Lv ${result.levelProgress.unlockedLevel}/${TOTAL_LEVEL_COUNT}, ${getTotalEarnedStars(result.levelProgress)}/${TOTAL_MAX_STARS} ★)`
         : ' (levels unchanged — legacy backup)';
+    const garageSummary = result.hasGarageFields && result.ownedCarIds
+      ? `, and garage (${result.ownedCarIds.length}/${CARS.length} cars)`
+      : ' (garage unchanged — legacy backup)';
     setFeedback({
       kind: 'success',
-      message: `Imported ${result.importedTrackCount} track record${result.importedTrackCount === 1 ? '' : 's'}, ${result.importedGhostCount} ghost replay${result.importedGhostCount === 1 ? '' : 's'}${result.hasWalletField ? `, ${result.walletCoins.toLocaleString()} coins` : ' (wallet unchanged — legacy backup)'}${levelSummary}.`,
+      message: `Imported ${result.importedTrackCount} track record${result.importedTrackCount === 1 ? '' : 's'}, ${result.importedGhostCount} ghost replay${result.importedGhostCount === 1 ? '' : 's'}${result.hasWalletField ? `, ${result.walletCoins.toLocaleString()} coins` : ' (wallet unchanged — legacy backup)'}${levelSummary}${garageSummary}.`,
     });
   };
 
@@ -103,19 +108,22 @@ export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
   };
 
   const handleConfirmReset = () => {
-    onResetAllRecords(resetWalletToo, resetLevelsToo);
+    onResetAllRecords(resetWalletToo, resetLevelsToo, resetGarageToo);
     setConfirmingReset(false);
     const clearedExtras: string[] = [];
     if (resetWalletToo) clearedExtras.push('coin wallet');
     if (resetLevelsToo) clearedExtras.push('level progress');
+    if (resetGarageToo) clearedExtras.push('purchased cars & paints');
     const keptExtras: string[] = [];
     if (!resetWalletToo) keptExtras.push('coins');
     if (!resetLevelsToo) keptExtras.push('levels');
+    if (!resetGarageToo) keptExtras.push('garage');
     setResetWalletToo(false);
     setResetLevelsToo(false);
+    setResetGarageToo(false);
     setFeedback({
       kind: 'success',
-      message: `Cleared lap records, ghosts${clearedExtras.length ? `, and ${clearedExtras.join(' & ')}` : ''}.${keptExtras.length ? ` Kept ${keptExtras.join(' & ')} safe.` : ''}`,
+      message: `Cleared lap records, ghosts${clearedExtras.length ? `, and ${clearedExtras.join(' & ')}` : ''}.${keptExtras.length ? ` Kept ${keptExtras.join(', ')} safe.` : ''}`,
     });
   };
 
@@ -197,6 +205,12 @@ export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
                 <span>·</span>
                 <span className="font-mono-tab">{getTotalEarnedStars(hud.levelProgress)}/{TOTAL_MAX_STARS}</span>
                 <EnamelStar filled size={11} />
+              </span>
+              <span
+                className="inline-flex items-center gap-1 rounded-full bg-[#1C9B68]/15 px-2.5 py-0.5 text-[10px] font-extrabold text-[#116443]"
+                data-testid="save-manager-garage-badge"
+              >
+                <span className="font-mono-tab">{hud.ownedCarIds.length}/{CARS.length} Cars</span>
               </span>
               <span
                 className="inline-flex items-center gap-1.5 rounded-full bg-[#F2B705]/20 px-2.5 py-0.5 text-[10px] font-extrabold text-[#171A21]"
@@ -346,6 +360,7 @@ export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
                 onClick={() => {
                   setResetWalletToo(false);
                   setResetLevelsToo(false);
+                  setResetGarageToo(false);
                   setConfirmingReset(true);
                 }}
                 className="ceramic-btn inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#FAF6EE] px-4 py-2 text-xs font-bold text-[#E6392E] hover:bg-[#FEE8E7]"
@@ -372,6 +387,7 @@ export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
                       setConfirmingReset(false);
                       setResetWalletToo(false);
                       setResetLevelsToo(false);
+                      setResetGarageToo(false);
                     }}
                     className="ceramic-btn cursor-pointer rounded-full bg-[#ECE5D6] px-3.5 py-1.5 text-xs font-bold text-[#171A21]"
                   >
@@ -398,6 +414,17 @@ export const SaveManagerModal: React.FC<SaveManagerModalProps> = ({
                   />
                   <span>
                     Also reset level progress (Lv {hud.levelProgress.unlockedLevel}/{TOTAL_LEVEL_COUNT}, {getTotalEarnedStars(hud.levelProgress)}/{TOTAL_MAX_STARS} ★)
+                  </span>
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] font-semibold text-[#5A6170]">
+                  <input
+                    type="checkbox"
+                    checked={resetGarageToo}
+                    onChange={(e) => setResetGarageToo(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded accent-[#E6392E]"
+                  />
+                  <span>
+                    Also reset purchased cars &amp; paints ({hud.ownedCarIds.length}/{CARS.length} owned)
                   </span>
                 </label>
               </div>

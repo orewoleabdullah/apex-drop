@@ -1,5 +1,17 @@
+import { BASELINE_CAR_STATS } from './cars';
 import { findNearestSampleIndex, isOnBoostPad, isOnSlickZone } from './tracks';
-import type { BoostTier, CarInput, CarLivery, CarState, SlickZoneDef, SurfaceType, Track } from './types';
+import type {
+  BoostTier,
+  CarInput,
+  CarLivery,
+  CarModelId,
+  CarState,
+  CarStatMultipliers,
+  PaintFinish,
+  SlickZoneDef,
+  SurfaceType,
+  Track,
+} from './types';
 
 export const FIXED_DT = 1 / 60;
 export const CAR_COLLISION_RADIUS = 1.85;
@@ -33,6 +45,9 @@ export function createCarState(
     name: string;
     isPlayer: boolean;
     livery: CarLivery;
+    carModelId?: CarModelId;
+    paintId?: string;
+    paintFinish?: PaintFinish;
     gridSlot: number; // 0 = pole, 1..3 behind
     aiSkill?: number;
   }
@@ -53,6 +68,9 @@ export function createCarState(
     id: opts.id,
     name: opts.name,
     isPlayer: opts.isPlayer,
+    carModelId: opts.carModelId,
+    paintId: opts.paintId,
+    paintFinish: opts.paintFinish,
     livery: opts.livery,
     x,
     z,
@@ -80,6 +98,9 @@ export function createCarState(
     lastImpactSpeed: 0,
     braking: false,
     gear: 1,
+    rotorHeat: 0,
+    backfireTimer: 0,
+    activeWingAngle: 0,
     bodyRoll: 0,
     bodyPitch: 0,
     bodyBounce: 0,
@@ -115,10 +136,10 @@ function getTierForCharge(charge: number): BoostTier {
   return 0;
 }
 
-function triggerBoost(car: CarState, tier: BoostTier): void {
+function triggerBoost(car: CarState, tier: BoostTier, boostMult = 1.0): void {
   if (tier <= 0) return;
   const duration = tier === 3 ? 1.5 : tier === 2 ? 1.05 : 0.65;
-  const strength = tier === 3 ? 21.5 : tier === 2 ? 16.5 : 12.0;
+  const strength = (tier === 3 ? 21.5 : tier === 2 ? 16.5 : 12.0) * boostMult;
   if (strength >= car.boostStrength || car.boostTimer < 0.25) {
     car.boostTimer = Math.max(car.boostTimer, duration);
     car.boostStrength = Math.max(car.boostStrength, strength);
@@ -133,8 +154,17 @@ export function stepCarPhysics(
   raceTime: number,
   bestSectorSplits: number[],
   dt: number = FIXED_DT,
-  slickZones?: readonly SlickZoneDef[]
+  slickZones?: readonly SlickZoneDef[],
+  carStats?: CarStatMultipliers
 ): CarStepEvents {
+  const stats = carStats ?? BASELINE_CAR_STATS;
+  const speedMult = stats.topSpeed;
+  const accelMult = stats.accel;
+  const gripMult = stats.grip;
+  const driftMult = stats.driftControl;
+  const boostMult = stats.boostPower;
+  const prevGear = car.gear;
+  const wasBoosting = car.boostTimer > 0;
   const events: CarStepEvents = {
     wallHitSpeed: 0,
     boostStartedTier: 0,
@@ -183,7 +213,7 @@ export function stepCarPhysics(
 
   // Boost pad ignition
   if (surface === 'boost' && car.boostTimer < 0.55) {
-    triggerBoost(car, 2);
+    triggerBoost(car, 2, boostMult);
     events.boostStartedTier = 2;
   }
 
@@ -198,14 +228,15 @@ export function stepCarPhysics(
 
   // Manual stored turbo release (Shift)
   if (input.boostRelease && car.storedBoostTier > 0) {
-    triggerBoost(car, car.storedBoostTier);
+    triggerBoost(car, car.storedBoostTier, boostMult);
     events.boostStartedTier = car.storedBoostTier;
     car.storedBoostTier = 0;
   }
 
   const boosting = car.boostTimer > 0;
   const maxAllowedSpeed =
-    (surface === 'offroad' && !boosting ? OFFROAD_MAX_SPEED : MAX_SPEED) + car.boostStrength * 0.85;
+    (surface === 'offroad' && !boosting ? OFFROAD_MAX_SPEED * Math.sqrt(speedMult) : MAX_SPEED * speedMult) +
+    car.boostStrength * 0.85;
 
   // Visual steering wheel angle (positive = turning LEFT)
   const targetSteerAngle = -steer * 0.52;
@@ -225,7 +256,7 @@ export function stepCarPhysics(
     // Releasing drift ignites accumulated boost tier immediately
     const tier = getTierForCharge(car.driftCharge);
     if (tier > 0) {
-      triggerBoost(car, tier);
+      triggerBoost(car, tier, boostMult);
       if (tier > events.boostStartedTier) events.boostStartedTier = tier;
       if (tier === 3) {
         car.storedBoostTier = Math.max(car.storedBoostTier, 1) as BoostTier;
@@ -248,8 +279,9 @@ export function stepCarPhysics(
     const clampedMod = Math.max(0.28, Math.min(1.62, steerMod));
     targetYawRate = -car.driftDir * 2.15 * clampedMod * speedFactor;
 
-    // Accumulate drift charge based on slip & angle
-    const chargeRate = (0.85 + Math.abs(steer * car.driftDir) * 0.38) * Math.min(1.15, absFwd / 36.0);
+    // Accumulate drift charge based on slip & angle (scales gently with driftControl)
+    const chargeRate =
+      (0.85 + Math.abs(steer * car.driftDir) * 0.38) * Math.min(1.15, absFwd / 36.0) * (1 + (driftMult - 1) * 0.65);
     car.driftCharge = Math.min(TIER_3_CHARGE + 0.5, car.driftCharge + chargeRate * dt);
     car.driftTier = getTierForCharge(car.driftCharge);
   } else {
@@ -257,23 +289,23 @@ export function stepCarPhysics(
     targetYawRate = -steer * 2.55 * speedFactor * highSpeedTighten * reverseSign;
   }
 
-  car.yawVel += (targetYawRate - car.yawVel) * (1 - Math.exp(-(car.drifting ? 9.5 : 13.5) * dt));
+  car.yawVel += (targetYawRate - car.yawVel) * (1 - Math.exp(-(car.drifting ? 9.5 * driftMult : 13.5 * Math.sqrt(gripMult)) * dt));
 
   // Longitudinal forces in CURRENT heading basis
   let accel = 0;
   car.braking = false;
   if (throttle > 0) {
-    accel += ENGINE_ACCEL * throttle;
+    accel += ENGINE_ACCEL * accelMult * throttle;
   }
   if (boosting) {
     accel += car.boostStrength * 1.65;
   }
   if (brake > 0) {
     if (forwardSpeed > 2.2) {
-      accel -= BRAKE_DECEL * brake;
+      accel -= BRAKE_DECEL * (0.5 + 0.5 * gripMult) * brake;
       car.braking = true;
     } else {
-      accel -= ENGINE_ACCEL * 0.52 * brake;
+      accel -= ENGINE_ACCEL * 0.52 * accelMult * brake;
     }
   }
 
@@ -294,7 +326,11 @@ export function stepCarPhysics(
   }
 
   // Lateral grip damping (preserve tail-out slide during drift; slick zones softly lower lateral grip only)
-  const baseLateralGrip = car.drifting ? 2.1 : surface === 'offroad' ? 4.4 : 8.6;
+  const baseLateralGrip = car.drifting
+    ? 2.1 * (0.85 + 0.15 * driftMult)
+    : surface === 'offroad'
+    ? 4.4 * gripMult
+    : 8.6 * gripMult;
   const lateralGrip = activeSlick ? baseLateralGrip * activeSlick.gripMultiplier : baseLateralGrip;
   lateralSpeed *= Math.exp(-lateralGrip * dt);
 
@@ -373,7 +409,24 @@ export function stepCarPhysics(
   car.speed = Math.hypot(car.vx, car.vz);
   car.slipAngle = Math.atan2(car.lateralSpeed, Math.max(4.0, Math.abs(car.forwardSpeed)));
   car.wheelSpin += (car.forwardSpeed / WHEEL_RADIUS) * dt;
-  car.gear = Math.max(1, Math.min(6, Math.floor((car.speed / MAX_SPEED) * 5.6) + 1));
+  car.gear = Math.max(1, Math.min(6, Math.floor((car.speed / (MAX_SPEED * speedMult)) * 5.6) + 1));
+
+  // Visual brake rotor heat, exhaust decel pops, and active aero wing angle
+  const prevRotor = car.rotorHeat ?? 0;
+  if (car.braking && car.speed > 14) {
+    car.rotorHeat = Math.min(1, prevRotor + dt * 2.2);
+  } else {
+    car.rotorHeat = Math.max(0, prevRotor - dt * 0.65);
+  }
+  let nextBackfire = Math.max(0, (car.backfireTimer ?? 0) - dt);
+  if ((car.gear > prevGear && car.speed > 18) || (wasBoosting && car.boostTimer === 0)) {
+    nextBackfire = 0.14;
+  }
+  car.backfireTimer = nextBackfire;
+  const targetWing =
+    car.braking && car.speed > 20 ? 0.56 : car.boostTimer > 0 ? -0.05 : car.speed > 28 ? 0.14 : 0.0;
+  const prevWing = car.activeWingAngle ?? 0;
+  car.activeWingAngle = prevWing + (targetWing - prevWing) * (1 - Math.exp(-10 * dt));
 
   // Reactive visual suspension targets for bodyGroup
   const longAccel = (car.forwardSpeed - prevForwardSpeed) / dt;

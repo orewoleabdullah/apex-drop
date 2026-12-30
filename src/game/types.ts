@@ -73,10 +73,78 @@ export interface LevelProgressState {
   claimedTierMask?: number; // bitmask 0..31 for 5 tier crown bounties
 }
 
+export type CarClass = 'STREET' | 'SPORT' | 'TRACK' | 'EXOTIC' | 'HYPER';
+
+export type PaintFinish = 'gloss' | 'metallic' | 'pearl' | 'satin';
+
+export type EngineAudioProfile =
+  | 'turbo4'
+  | 'inline6'
+  | 'turbo6'
+  | 'flat6'
+  | 'v8muscle'
+  | 'v12exotic'
+  | 'flatplaneV8'
+  | 'w16quad';
+
+export type CarModelId =
+  | 'apex-gtr'
+  | 'bavaria-m4c'
+  | 'kuro-s15z'
+  | 'stuttgart-911rs'
+  | 'vipera-c8r'
+  | 'toro-v12'
+  | 'modena-488'
+  | 'molsheim-w16';
+
+export interface CarStatMultipliers {
+  topSpeed: number;     // 1.00..1.13
+  accel: number;        // 1.00..1.16
+  grip: number;         // 1.00..1.12
+  driftControl: number; // 1.00..1.14
+  boostPower: number;   // 1.00..1.15
+}
+
+export interface CarPaintOption {
+  id: string;
+  name: string;
+  body: string;
+  secondary: string;
+  stripe: string;
+  accent: string;
+  caliper: string;
+  finish: PaintFinish;
+  number: string;
+}
+
+export interface CarSpec {
+  id: CarModelId;
+  name: string;
+  shortName: string;
+  carClass: CarClass;
+  price: number;
+  tagline: string;
+  inspiredBy: string;
+  audioProfile: EngineAudioProfile;
+  drivetrain: string;
+  weightKg: number;
+  zeroToHundred: string;
+  hasActiveWing: boolean;
+  stats: CarStatMultipliers;
+  factoryPaint: CarPaintOption;
+  dimensions: {
+    length: number;
+    width: number;
+    height: number;
+    wheelbase: number;
+  };
+}
+
 export interface BossConfig {
   id: string;
   name: string;
   title: string;
+  carModelId?: CarModelId;
   livery: CarLivery;
 }
 
@@ -219,6 +287,9 @@ export interface CarState {
   id: string;
   name: string;
   isPlayer: boolean;
+  carModelId?: CarModelId;
+  paintId?: string;
+  paintFinish?: PaintFinish;
   livery: CarLivery;
   // Planar 3D ground coordinates (x, z), y = 0
   x: number;
@@ -249,6 +320,9 @@ export interface CarState {
   lastImpactSpeed: number;
   braking: boolean;
   gear: number;
+  rotorHeat?: number;
+  backfireTimer?: number;
+  activeWingAngle?: number;
   // Suspension visual state (reactive bodyGroup roll/pitch/bounce)
   bodyRoll: number;
   bodyPitch: number;
@@ -327,6 +401,7 @@ export interface StandingRow {
   id: string;
   name: string;
   isPlayer: boolean;
+  carModelId?: CarModelId;
   livery: CarLivery;
   position: number;
   finishTime: number | null;
@@ -456,4 +531,14 @@ export interface HudSnapshot {
   graphicsQuality: GraphicsQuality;
   isFullscreen: boolean;
   fullscreenSupported: boolean;
+  // Garage / 3D Showroom / Marketplace
+  showroomOpen: boolean;
+  showroomCarId: CarModelId;
+  showroomLightsOn: boolean;
+  ownedCarIds: CarModelId[];
+  equippedCarId: CarModelId;
+  carPaints: Record<string, string>;
+  affordableNewCarCount: number;
+  newlyAffordableCarId: CarModelId | null;
+  newlyAffordableCarName: string | null;
 }

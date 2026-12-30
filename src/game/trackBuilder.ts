@@ -111,16 +111,18 @@ function buildBarrierWall(
   side: -1 | 1,
   wallHeight: number,
   colorA: string,
-  colorB: string
-): THREE.Mesh {
+  colorB: string,
+  guardrailMap?: THREE.Texture
+): THREE.Group {
   const samples = track.samples;
   const n = samples.length;
   const positions: number[] = [];
+  const uvs: number[] = [];
   const colors: number[] = [];
   const indices: number[] = [];
   const cA = new THREE.Color(colorA);
   const cB = new THREE.Color(colorB);
-  const y0 = -0.15;
+  const y0 = 0.22;
   const y1 = wallHeight;
   let v = 0;
 
@@ -136,15 +138,15 @@ function buildBarrierWall(
     const z1 = s1.z + s1.rz * off1;
 
     const col = Math.floor(i / 2) % 2 === 0 ? cA : cB;
+    const u0 = s0.s / 12;
+    const u1 = (j === 0 ? track.totalLength : s1.s) / 12;
 
-    // Build both inner & outer visible faces via thickness strip so solid low-poly feel
-    const thick = 0.55;
+    const thick = 0.42;
     const ox0 = s0.x + s0.rx * (off0 + side * thick);
     const oz0 = s0.z + s0.rz * (off0 + side * thick);
     const ox1 = s1.x + s1.rx * (off1 + side * thick);
     const oz1 = s1.z + s1.rz * (off1 + side * thick);
 
-    // 4 quads (inner face, outer face, top cap) — 12 verts
     const pushQuad = (
       ax: number, ay: number, az: number,
       bx: number, by: number, bz: number,
@@ -152,43 +154,72 @@ function buildBarrierWall(
       dx: number, dy: number, dz: number
     ) => {
       positions.push(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz);
+      uvs.push(u0, 0, u0, 1, u1, 0, u1, 1);
       for (let k = 0; k < 4; k++) colors.push(col.r, col.g, col.b);
       indices.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
       v += 4;
     };
 
     if (side === 1) {
-      // Inner face facing -right (toward track)
       pushQuad(x0, y0, z0, x0, y1, z0, x1, y0, z1, x1, y1, z1);
-      // Outer face facing +right
       pushQuad(ox1, y0, oz1, ox1, y1, oz1, ox0, y0, oz0, ox0, y1, oz0);
-      // Top cap facing +Y
       pushQuad(x0, y1, z0, ox0, y1, oz0, x1, y1, z1, ox1, y1, oz1);
     } else {
-      // Inner face facing +right (toward track)
       pushQuad(x1, y0, z1, x1, y1, z1, x0, y0, z0, x0, y1, z0);
-      // Outer face facing -right
       pushQuad(ox0, y0, oz0, ox0, y1, oz0, ox1, y0, oz1, ox1, y1, oz1);
-      // Top cap facing +Y
       pushQuad(ox0, y1, oz0, x0, y1, z0, ox1, y1, oz1, x1, y1, z1);
     }
   }
 
   const geom = new THREE.BufferGeometry();
   geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geom.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geom.setIndex(indices);
   geom.computeVertexNormals();
 
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.55,
-    metalness: 0.12,
+    map: guardrailMap,
+    roughness: 0.42,
+    metalness: 0.36,
+    envMapIntensity: 0.95,
   });
-  const mesh = new THREE.Mesh(geom, mat);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  return mesh;
+  const railMesh = new THREE.Mesh(geom, mat);
+  railMesh.castShadow = true;
+  railMesh.receiveShadow = true;
+
+  // Instanced steel I-beam support posts spaced cleanly behind the corrugated rail
+  const postStep = 4;
+  const postCount = Math.ceil(n / postStep);
+  const postGeom = new THREE.BoxGeometry(0.16, wallHeight + 0.14, 0.18);
+  const postMat = new THREE.MeshStandardMaterial({
+    color: 0x3b424f,
+    roughness: 0.56,
+    metalness: 0.55,
+  });
+  const posts = new THREE.InstancedMesh(postGeom, postMat, postCount);
+  posts.castShadow = true;
+  posts.receiveShadow = true;
+  const dummy = new THREE.Object3D();
+  let pIdx = 0;
+  for (let i = 0; i < n; i += postStep) {
+    const sp = samples[i];
+    const off = side * (sp.barrierHalfWidth + 0.54);
+    dummy.position.set(sp.x + sp.rx * off, (wallHeight - 0.12) * 0.5, sp.z + sp.rz * off);
+    dummy.rotation.set(0, Math.atan2(sp.tx, sp.tz), 0);
+    dummy.scale.setScalar(1);
+    dummy.updateMatrix();
+    posts.setMatrixAt(pIdx++, dummy.matrix);
+  }
+  posts.count = pIdx;
+  posts.instanceMatrix.needsUpdate = true;
+
+  const wrapper = new THREE.Group();
+  wrapper.add(railMesh, posts);
+  wrapper.userData.geoms = [geom, postGeom];
+  wrapper.userData.mats = [mat, postMat];
+  return wrapper;
 }
 
 export function buildTrackScene(
@@ -376,10 +407,12 @@ export function buildTrackScene(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: textures.asphaltMap,
+      roughnessMap: textures.asphaltRoughness,
       bumpMap: textures.asphaltBump,
-      bumpScale: 0.06,
-      roughness: 0.86,
-      metalness: 0.04,
+      bumpScale: 0.055,
+      roughness: 1.0,
+      metalness: 0.08,
+      envMapIntensity: 0.72,
     })
   );
   const roadMesh = new THREE.Mesh(roadGeom, roadMat);
@@ -497,9 +530,10 @@ export function buildTrackScene(
         color: 0xffffff,
         map: textures.wetMap,
         transparent: true,
-        opacity: 0.92,
-        roughness: 0.14,
-        metalness: 0.25,
+        opacity: 0.90,
+        roughness: 0.12,
+        metalness: 0.18,
+        envMapIntensity: 1.75,
         depthWrite: false,
         polygonOffset: true,
         polygonOffsetFactor: -2,
@@ -559,11 +593,25 @@ export function buildTrackScene(
     group.add(pMesh);
   }
 
-  // 7. Continuous guardrails at EXACT barrierHalfWidth physics offsets
-  const wallLeft = buildBarrierWall(track, -1, 1.05, track.palette.barrierA, track.palette.barrierB);
-  const wallRight = buildBarrierWall(track, 1, 1.05, track.palette.barrierA, track.palette.barrierB);
-  geoms.push(wallLeft.geometry, wallRight.geometry);
-  mats.push(wallLeft.material as THREE.Material, wallRight.material as THREE.Material);
+  // 7. Continuous corrugated steel guardrails + I-beam posts at EXACT barrierHalfWidth physics offsets
+  const wallLeft = buildBarrierWall(
+    track,
+    -1,
+    1.05,
+    track.palette.barrierA,
+    track.palette.barrierB,
+    textures.guardrailMap
+  );
+  const wallRight = buildBarrierWall(
+    track,
+    1,
+    1.05,
+    track.palette.barrierA,
+    track.palette.barrierB,
+    textures.guardrailMap
+  );
+  geoms.push(...(wallLeft.userData.geoms as THREE.BufferGeometry[]), ...(wallRight.userData.geoms as THREE.BufferGeometry[]));
+  mats.push(...(wallLeft.userData.mats as THREE.Material[]), ...(wallRight.userData.mats as THREE.Material[]));
   group.add(wallLeft, wallRight);
 
   // Corner chevron warning boards strictly outside outer barrier on sharp curves
@@ -935,16 +983,38 @@ export function buildTrackScene(
     );
   }
 
-  // Corner Tire Stacks
+  // Multi-tiered Corner Tire Stacks (stacked rubber rings + red/ivory safety band)
   const tireStacks = byKind.get('tirestack') ?? [];
   if (tireStacks.length > 0) {
+    const tireRingG = new THREE.TorusGeometry(0.68, 0.24, 8, 14);
+    tireRingG.rotateX(Math.PI / 2);
     makeInstanced(
       tireStacks,
-      new THREE.CylinderGeometry(0.85, 0.85, 1.35, 10),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88 }),
+      tireRingG,
+      new THREE.MeshStandardMaterial({ color: 0x1b1e24, roughness: 0.92, metalness: 0.05 }),
       true,
-      0.68,
+      0.24,
+      false
+    );
+    const tireMidG = new THREE.TorusGeometry(0.68, 0.24, 8, 14);
+    tireMidG.rotateX(Math.PI / 2);
+    makeInstanced(
+      tireStacks,
+      tireMidG,
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72, metalness: 0.04 }),
+      true,
+      0.70,
       true
+    );
+    const tireTopG = new THREE.TorusGeometry(0.68, 0.24, 8, 14);
+    tireTopG.rotateX(Math.PI / 2);
+    makeInstanced(
+      tireStacks,
+      tireTopG,
+      new THREE.MeshStandardMaterial({ color: 0x1b1e24, roughness: 0.92, metalness: 0.05 }),
+      false,
+      1.16,
+      false
     );
   }
 
@@ -1246,7 +1316,7 @@ export function buildTrackScene(
     }
   }
 
-  // Saffron Docks: crisp saffron harbor mooring bollards
+  // Saffron Docks: crisp saffron harbor mooring bollards + distant gantry cranes
   const harborBollards = byKind.get('harborBollard') ?? [];
   if (harborBollards.length > 0) {
     makeInstanced(
@@ -1273,6 +1343,39 @@ export function buildTrackScene(
       1.26,
       false
     );
+  }
+
+  // Saffron Docks: landmark towering port gantry cranes outside quay edge
+  if (track.id === 'saffron-docks' && track.waterMinZ !== undefined) {
+    const craneMat = regMat(new THREE.MeshStandardMaterial({ color: 0xe6392e, roughness: 0.46, metalness: 0.32 }));
+    const craneTrimMat = regMat(new THREE.MeshStandardMaterial({ color: 0xfaf6ee, roughness: 0.5, metalness: 0.12 }));
+    const legG = regGeom(new THREE.BoxGeometry(1.4, 34, 1.4));
+    const crossG = regGeom(new THREE.BoxGeometry(12, 1.5, 1.6));
+    const boomG = regGeom(new THREE.BoxGeometry(2.2, 2.0, 44));
+    const cabG = regGeom(new THREE.BoxGeometry(3.8, 3.2, 4.4));
+    for (const cx of [-68, 28, 124]) {
+      const cg = new THREE.Group();
+      cg.position.set(cx, 0, track.waterMinZ - 8);
+      for (const lx of [-5.2, 5.2]) {
+        for (const lz of [-3.4, 3.4]) {
+          const leg = new THREE.Mesh(legG, craneMat);
+          leg.position.set(lx, 17, lz);
+          leg.castShadow = true;
+          cg.add(leg);
+        }
+      }
+      const crossTop = new THREE.Mesh(crossG, craneTrimMat);
+      crossTop.position.set(0, 32, 0);
+      cg.add(crossTop);
+      const boom = new THREE.Mesh(boomG, craneMat);
+      boom.position.set(0, 26, 12);
+      boom.castShadow = true;
+      cg.add(boom);
+      const cab = new THREE.Mesh(cabG, craneTrimMat);
+      cab.position.set(0, 23.4, 2);
+      cg.add(cab);
+      group.add(cg);
+    }
   }
 
   return {

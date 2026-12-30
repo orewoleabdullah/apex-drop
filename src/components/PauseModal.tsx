@@ -1,6 +1,7 @@
 import React from 'react';
-import { Camera, Home, Maximize2, Minimize2, Play, RotateCcw, Settings2 } from 'lucide-react';
+import { Camera, CarFront, Home, Maximize2, Minimize2, Play, RotateCcw, Settings2 } from 'lucide-react';
 import { BrandMark } from './BrandMark';
+import { CoinIcon } from './CoinIcon';
 import type { CameraMode, GraphicsQuality, HudSnapshot } from '../game/types';
 
 interface PauseModalProps {
@@ -10,6 +11,7 @@ interface PauseModalProps {
   onCycleCamera: () => void;
   onSetGraphicsQuality: (quality: GraphicsQuality) => void;
   onOpenSaveManager: () => void;
+  onOpenShowroom: () => void;
   onToggleFullscreen: () => void;
   onTitle: () => void;
 }
@@ -27,22 +29,36 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onCycleCamera,
   onSetGraphicsQuality,
   onOpenSaveManager,
+  onOpenShowroom,
   onToggleFullscreen,
   onTitle,
 }) => {
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center overflow-y-auto bg-[#171A21]/35 p-4 backdrop-blur-[2px]">
       <div className="ceramic-card-solid my-auto w-full max-w-sm rounded-3xl p-6">
-        <div className="flex items-center gap-3">
-          <BrandMark variant="badge" size={40} className="h-10 w-10 shrink-0" />
-          <div>
-            <div className="text-[10px] font-bold tracking-[0.16em] text-[#5A6170] uppercase">
-              {hud.trackName}
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-3">
+            <BrandMark variant="badge" size={40} className="h-10 w-10 shrink-0" />
+            <div>
+              <div className="text-[10px] font-bold tracking-[0.16em] text-[#5A6170] uppercase">
+                {hud.trackName}
+              </div>
+              <h2 className="font-display mt-0.5 text-3xl font-extrabold leading-none text-[#171A21]">
+                PAUSED
+              </h2>
             </div>
-            <h2 className="font-display mt-0.5 text-3xl font-extrabold leading-none text-[#171A21]">
-              PAUSED
-            </h2>
           </div>
+          <button
+            type="button"
+            onClick={onOpenShowroom}
+            data-testid="pause-showroom-btn"
+            className="ceramic-btn inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-white px-2.5 text-[11px] font-extrabold text-[#171A21] hover:text-[#E6392E]"
+            title="Open Car Showroom"
+          >
+            <CoinIcon size={14} className="h-3.5 w-3.5 shrink-0" />
+            <span className="font-mono-tab">{hud.walletCoins.toLocaleString()}</span>
+            <CarFront className="h-3.5 w-3.5 text-[#E6392E]" aria-hidden="true" />
+          </button>
         </div>
 
         {/* Inline HIGH / LOW graphics quality switch */}

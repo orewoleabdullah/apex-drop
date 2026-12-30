@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Camera,
+  CarFront,
   Flag,
   Maximize2,
   Minimize2,
@@ -28,6 +29,7 @@ interface TitleScreenProps {
   onSetCameraMode: (mode: CameraMode) => void;
   onSetGraphicsQuality: (quality: GraphicsQuality) => void;
   onOpenSaveManager: () => void;
+  onOpenShowroom: (carId?: HudSnapshot['equippedCarId']) => void;
   onToggleFullscreen: () => void;
   onStartRace: () => void;
 }
@@ -47,6 +49,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onSetCameraMode,
   onSetGraphicsQuality,
   onOpenSaveManager,
+  onOpenShowroom,
   onToggleFullscreen,
   onStartRace,
 }) => {
@@ -86,15 +89,39 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </div>
 
         {/* Top-right compact ceramic utility pills */}
-        <div className="pointer-events-auto flex items-center gap-1.5">
-          <div
-            className="ceramic-card inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs font-extrabold text-[#171A21]"
-            aria-label={`Saved coin wallet: ${hud.walletCoins} coins`}
-            title="Banked Coin Wallet"
+        <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-1.5">
+          <button
+            type="button"
+            onClick={() => onOpenShowroom()}
+            data-testid="open-showroom-btn"
+            className="ceramic-card ceramic-btn relative inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-3 text-[11px] font-extrabold text-[#171A21] hover:text-[#E6392E]"
+            aria-label={
+              hud.affordableNewCarCount > 0
+                ? `Open Garage and Marketplace (${hud.affordableNewCarCount} new car affordable)`
+                : 'Open Garage and Marketplace'
+            }
+          >
+            <CarFront className="h-3.5 w-3.5 text-[#E6392E]" aria-hidden="true" />
+            <span className="hidden sm:inline">Garage</span>
+            {hud.affordableNewCarCount > 0 && (
+              <span
+                className="rounded-full bg-[#1C9B68] px-1.5 py-0.5 font-display text-[8.5px] font-extrabold leading-none tracking-wide text-[#FAF6EE] uppercase"
+                data-testid="new-car-badge"
+              >
+                New Car
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenShowroom()}
+            className="ceramic-card ceramic-btn inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-extrabold text-[#171A21]"
+            aria-label={`Saved coin wallet: ${hud.walletCoins} coins. Open Showroom.`}
+            title="Open Car Marketplace"
           >
             <CoinIcon size={17} className="h-[17px] w-[17px] shrink-0" />
             <span className="font-mono-tab leading-none">{hud.walletCoins.toLocaleString()}</span>
-          </div>
+          </button>
           <button
             type="button"
             onClick={onOpenSaveManager}
@@ -273,6 +300,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 selectedLevelId={hud.selectedLevelId}
                 progress={hud.levelProgress}
                 onSelectLevel={onSelectLevel}
+                onOpenShowroom={() => onOpenShowroom()}
                 onQuickPlayLevel={(lvlId) => {
                   onSelectLevel(lvlId);
                   onStartRace();

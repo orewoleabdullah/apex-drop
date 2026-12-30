@@ -1,9 +1,19 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { computeAiInput } from './ai';
 import { ProceduralAudio } from './audio';
 import { cycleCameraMode, getCameraRigParams, normalizeAngle, stepCameraYaw } from './camera';
 import { createCarMesh, syncCarMesh, type CarMeshRig } from './carMesh';
+import {
+  DEFAULT_CAR_ID,
+  getAffordableUnownedCars,
+  getBossCarModelId,
+  getCarById,
+  getNewlyAffordableCar,
+  getRivalCarModelPool,
+  paintToLivery,
+  resolveCarPaint,
+  sanitizeEquippedCarId,
+} from './cars';
 import {
   COIN_BASE_Y,
   COIN_BOB_FREQ,
@@ -42,16 +52,24 @@ import {
   formatDelta,
   loadAllTrackRecords,
   loadCameraMode,
+  loadCarPaints,
+  loadEquippedCarId,
   loadGraphicsQuality,
   loadLevelProgress,
   loadMuted,
+  loadOwnedCarIds,
   loadSelectedLiveryId,
+  purchaseCarAtomic,
   saveCameraMode,
+  saveCarPaints,
+  saveEquippedCarId,
   saveGraphicsQuality,
   saveLevelProgress,
   saveMuted,
+  saveOwnedCarIds,
   saveSelectedLiveryId,
   saveTrackRecord,
+  setCarPaintChoice,
   type ParsedBackupResult,
   type SaveBackupPayload,
 } from './storage';
@@ -63,6 +81,7 @@ import type {
   BoostTier,
   CameraMode,
   CarInput,
+  CarModelId,
   CarState,
   CoinPopupNotice,
   ConeState,
@@ -206,6 +225,33 @@ export class ApexDropEngine {
   private selectedLiveryId: string;
   private trackRecords: Record<TrackId, SavedTrackRecord>;
 
+  // Garage / 3D Car Marketplace / Showroom state (reuses single WebGL context!)
+  private ownedCarIds: CarModelId[];
+  private equippedCarId: CarModelId;
+  private carPaints: Record<string, string>;
+  private showroomOpen = false;
+  private showroomCarId: CarModelId = DEFAULT_CAR_ID;
+  private showroomLightsOn = true;
+  private showroomGroup: THREE.Group | null = null;
+  private showroomCarRig: CarMeshRig | null = null;
+  private showroomKeyLight: THREE.DirectionalLight | null = null;
+  private showroomYaw = Math.PI * 0.22;
+  private showroomPitch = 0.22;
+  private showroomDist = 7.4;
+  private showroomAutoOrbit = true;
+  private showroomIdleTimer = 0;
+  private showroomRevTimer = 0;
+  private showroomConfetti: Array<{
+    mesh: THREE.Mesh;
+    vx: number;
+    vy: number;
+    vz: number;
+    life: number;
+    maxLife: number;
+  }> = [];
+  private newlyAffordableCarId: CarModelId | null = null;
+  private newlyAffordableCarName: string | null = null;
+
   // Championship Ladder (LEVELS mode)
   private levelProgress: LevelProgressState;
   private selectedLevelId = 1;
@@ -291,6 +337,10 @@ export class ApexDropEngine {
     this.onHudUpdate = onHudUpdate;
     this.cameraMode = loadCameraMode();
     this.selectedLiveryId = loadSelectedLiveryId();
+    this.ownedCarIds = loadOwnedCarIds();
+    this.equippedCarId = loadEquippedCarId(this.ownedCarIds);
+    this.carPaints = loadCarPaints();
+    this.showroomCarId = this.equippedCarId;
     this.graphicsQuality = loadGraphicsQuality();
     this.trackRecords = loadAllTrackRecords();
     this.levelProgress = loadLevelProgress();
@@ -302,6 +352,7 @@ export class ApexDropEngine {
 
     this.audio = new ProceduralAudio();
     this.audio.setMuted(loadMuted());
+    this.audio.setEngineProfile(getCarById(this.equippedCarId).audioProfile);
 
     // Pre-allocate skid buffer typed arrays
     this.skidPositions = new Float32Array(MAX_SKID_SEGMENTS * 4 * 3);
@@ -457,13 +508,63 @@ export class ApexDropEngine {
     try {
       this.envRT?.dispose();
       this.pmrem?.dispose();
-      // Studio-balanced environment reflections for sweeping clearcoat car highlights
+      // Custom procedural sunlit sky + sun disc + warm horizon + neutral asphalt ground bounce PMREM
       this.pmrem = new THREE.PMREMGenerator(renderer);
-      const roomEnv = new RoomEnvironment();
-      this.envRT = this.pmrem.fromScene(roomEnv, 0.04);
+      const envScene = new THREE.Scene();
+      const domeG = new THREE.SphereGeometry(40, 24, 16);
+      const domeM = new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        uniforms: {
+          uZenith: { value: new THREE.Color('#3F8CE0') },
+          uHorizon: { value: new THREE.Color('#FFF1D8') },
+          uGround: { value: new THREE.Color('#5A5F69') },
+          uSunDir: { value: new THREE.Vector3(0.54, 0.52, 0.66).normalize() },
+        },
+        vertexShader: `
+          varying vec3 vDir;
+          void main() {
+            vDir = normalize(position);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uZenith;
+          uniform vec3 uHorizon;
+          uniform vec3 uGround;
+          uniform vec3 uSunDir;
+          varying vec3 vDir;
+          void main() {
+            vec3 d = normalize(vDir);
+            vec3 col = d.y >= 0.0
+              ? mix(uHorizon, uZenith, pow(clamp(d.y, 0.0, 1.0), 0.55))
+              : mix(uHorizon * 0.85, uGround, pow(clamp(-d.y, 0.0, 1.0), 0.5));
+            float sunDot = max(dot(d, uSunDir), 0.0);
+            col += vec3(1.0, 0.96, 0.88) * (pow(sunDot, 18.0) * 0.65 + smoothstep(0.988, 0.996, sunDot) * 2.4);
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+      });
+      const dome = new THREE.Mesh(domeG, domeM);
+      envScene.add(dome);
+      // Overhead soft studio strip reflectors for liquid clearcoat automotive highlights
+      const panelG = new THREE.PlaneGeometry(18, 4);
+      const panelM = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+      const stripA = new THREE.Mesh(panelG, panelM);
+      stripA.position.set(0, 16, 6);
+      stripA.rotation.x = Math.PI / 2;
+      envScene.add(stripA);
+      const stripB = new THREE.Mesh(panelG, panelM);
+      stripB.position.set(-14, 10, -4);
+      stripB.lookAt(0, 0, 0);
+      envScene.add(stripB);
+
+      this.envRT = this.pmrem.fromScene(envScene, 0.035);
       this.scene.environment = this.envRT.texture;
-      this.scene.environmentIntensity = 0.24;
-      roomEnv.dispose();
+      this.scene.environmentIntensity = this.graphicsQuality === 'high' ? 0.78 : 0.45;
+      domeG.dispose();
+      domeM.dispose();
+      panelG.dispose();
+      panelM.dispose();
     } catch {
       this.scene.environment = null;
     }
@@ -473,9 +574,10 @@ export class ApexDropEngine {
     const isHigh = this.graphicsQuality === 'high';
     this.smokeCap = isHigh ? MAX_SMOKE_PARTICLES : 90;
     this.sparkCap = isHigh ? MAX_SPARK_PARTICLES : 70;
-    if (this.cloudGroup) {
+    if (this.cloudGroup && !this.showroomOpen) {
       this.cloudGroup.visible = isHigh;
     }
+    this.scene.environmentIntensity = isHigh ? 0.78 : 0.45;
     if (this.renderer) {
       const dprCap = isHigh ? 2 : 1.25;
       this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, dprCap));
@@ -560,6 +662,11 @@ export class ApexDropEngine {
       if (this.sparkMesh) this.sparkMesh.instanceMatrix.needsUpdate = true;
       this.updateCoinMeshes();
       this.updateConeMeshes();
+      if (this.showroomOpen) {
+        this.disposeShowroomScene();
+        this.buildShowroomScene();
+        this.setTrackSceneVisible(false);
+      }
       this.applyGraphicsQualityToScene();
       this.phase = savedPhase === 'racing' || savedPhase === 'countdown' ? 'paused' : savedPhase;
       this.contextLost = false;
@@ -1317,8 +1424,16 @@ export class ApexDropEngine {
     this.clearCarMeshes();
     if (!this.textures) return;
     for (const car of this.cars) {
-      const rig = createCarMesh(car.livery, this.textures.shadowDiscMap, false, Boolean(car.isBoss));
+      const modelId = car.carModelId ?? 'apex-gtr';
+      const paint = car.isPlayer
+        ? resolveCarPaint(modelId, this.carPaints[modelId] ?? car.paintId)
+        : undefined;
+      const rig = createCarMesh(car.livery, this.textures.shadowDiscMap, false, Boolean(car.isBoss), {
+        carModelId: modelId,
+        paint,
+      });
       this.carRigs.set(car.id, rig);
+      rig.root.visible = !this.showroomOpen;
       this.scene.add(rig.root);
       syncCarMesh(rig, car, this.elapsedTime);
     }
@@ -1327,20 +1442,50 @@ export class ApexDropEngine {
       const rec = this.trackRecords[this.trackId];
       if (rec && rec.ghostFrames.length > 2) {
         const gLivery = getLiveryById(rec.ghostLiveryId ?? this.selectedLiveryId);
-        this.ghostRig = createCarMesh(gLivery, this.textures.shadowDiscMap, true);
+        this.ghostRig = createCarMesh(gLivery, this.textures.shadowDiscMap, true, false, {
+          carModelId: this.equippedCarId,
+        });
         this.ghostRig.root.visible = false;
         this.scene.add(this.ghostRig.root);
       }
     }
   }
 
+  private getPlayerCarConfig(): { carModelId: CarModelId; livery: ReturnType<typeof getLiveryById>; paintId: string } {
+    const spec = getCarById(this.equippedCarId);
+    const paint = resolveCarPaint(spec.id, this.carPaints[spec.id]);
+    return {
+      carModelId: spec.id,
+      paintId: paint.id,
+      livery: paintToLivery(spec, paint),
+    };
+  }
+
   private setupDemoCars(): void {
-    const playerLivery = getLiveryById(this.selectedLiveryId);
+    const playerCfg = this.getPlayerCarConfig();
     const rivals = getRivalLiveries(this.selectedLiveryId);
+    const rivalModels = getRivalCarModelPool(this.activeLevelId);
     this.cars = [
-      createCarState(this.track, { id: 'demo-0', name: 'APEX', isPlayer: false, livery: playerLivery, gridSlot: 0, aiSkill: 0.96 }),
+      createCarState(this.track, {
+        id: 'demo-0',
+        name: 'APEX',
+        isPlayer: false,
+        carModelId: playerCfg.carModelId,
+        paintId: playerCfg.paintId,
+        livery: playerCfg.livery,
+        gridSlot: 0,
+        aiSkill: 0.96,
+      }),
       ...rivals.map((r, i) =>
-        createCarState(this.track, { id: r.id, name: r.name, isPlayer: false, livery: r.livery, gridSlot: i + 1, aiSkill: r.skill })
+        createCarState(this.track, {
+          id: r.id,
+          name: r.name,
+          isPlayer: false,
+          carModelId: rivalModels[i % rivalModels.length],
+          livery: r.livery,
+          gridSlot: i + 1,
+          aiSkill: r.skill,
+        })
       ),
     ];
     // Spawn demo pack further along the opening curve so the live Title Screen showcases drifting cars cleanly!
@@ -1587,18 +1732,35 @@ export class ApexDropEngine {
         graphicsQuality: this.graphicsQuality,
       },
       this.walletCoins,
-      this.levelProgress
+      this.levelProgress,
+      {
+        ownedCarIds: this.ownedCarIds,
+        equippedCarId: this.equippedCarId,
+        carPaints: this.carPaints,
+      }
     );
   }
 
-  public resetAllRecords(resetWallet = false, resetLevels = false): void {
-    this.trackRecords = clearAllTrackRecords({ resetWallet, resetLevels });
+  public resetAllRecords(resetWallet = false, resetLevels = false, resetGarage = false): void {
+    this.trackRecords = clearAllTrackRecords({ resetWallet, resetLevels, resetGarage });
     if (resetWallet) {
       this.walletCoins = 0;
     }
     if (resetLevels) {
       this.levelProgress = loadLevelProgress();
       this.selectedLevelId = 1;
+    }
+    if (resetGarage) {
+      this.ownedCarIds = [DEFAULT_CAR_ID];
+      this.equippedCarId = DEFAULT_CAR_ID;
+      this.carPaints = {};
+      this.showroomCarId = DEFAULT_CAR_ID;
+      this.audio.setEngineProfile(getCarById(DEFAULT_CAR_ID).audioProfile);
+      if (this.showroomOpen) {
+        this.rebuildShowroomCar();
+      } else if (this.phase === 'title') {
+        this.setupDemoCars();
+      }
     }
     this.emitHud(true);
   }
@@ -1612,6 +1774,21 @@ export class ApexDropEngine {
       this.levelProgress = parsed.levelProgress;
       saveLevelProgress(this.levelProgress);
       this.selectedLevelId = getDefaultSelectedLevelId(this.levelProgress);
+    }
+    if (parsed.hasGarageFields) {
+      if (parsed.ownedCarIds) {
+        this.ownedCarIds = saveOwnedCarIds(parsed.ownedCarIds);
+      }
+      if (parsed.equippedCarId) {
+        this.equippedCarId = saveEquippedCarId(parsed.equippedCarId, this.ownedCarIds);
+        this.audio.setEngineProfile(getCarById(this.equippedCarId).audioProfile);
+      } else {
+        this.equippedCarId = sanitizeEquippedCarId(this.equippedCarId, this.ownedCarIds);
+      }
+      if (parsed.carPaints) {
+        this.carPaints = saveCarPaints(parsed.carPaints);
+      }
+      this.showroomCarId = this.equippedCarId;
     }
     if (parsed.settings.cameraMode) {
       this.cameraMode = parsed.settings.cameraMode;
@@ -1631,17 +1808,307 @@ export class ApexDropEngine {
       this.applyGraphicsQualityToScene();
     }
     this.flushPersistentData();
+    if (this.showroomOpen) {
+      this.rebuildShowroomCar();
+    } else if (this.phase === 'title') {
+      this.setupDemoCars();
+    }
     this.emitHud(true);
   }
 
   private flushPersistentData = (): void => {
-    flushAllRecordsAndSettings(this.trackRecords, {
-      cameraMode: this.cameraMode,
-      selectedLiveryId: this.selectedLiveryId,
-      muted: this.audio.isMuted(),
-      graphicsQuality: this.graphicsQuality,
-    });
+    flushAllRecordsAndSettings(
+      this.trackRecords,
+      {
+        cameraMode: this.cameraMode,
+        selectedLiveryId: this.selectedLiveryId,
+        muted: this.audio.isMuted(),
+        graphicsQuality: this.graphicsQuality,
+      }
+    );
   };
+
+  // --- Interactive 3D Car Showroom / Marketplace (Single WebGL Context!) ---
+
+  private setTrackSceneVisible(visible: boolean): void {
+    if (this.builtTrack) this.builtTrack.group.visible = visible;
+    if (this.skidMesh) this.skidMesh.visible = visible;
+    if (this.smokeMesh) this.smokeMesh.visible = visible;
+    if (this.sparkMesh) this.sparkMesh.visible = visible;
+    if (this.coinStdMesh) this.coinStdMesh.visible = visible;
+    if (this.coinApexMesh) this.coinApexMesh.visible = visible;
+    if (this.coinShadowMesh) this.coinShadowMesh.visible = visible;
+    if (this.coneBodyMesh) this.coneBodyMesh.visible = visible;
+    if (this.coneCollarMesh) this.coneCollarMesh.visible = visible;
+    if (this.coneBaseMesh) this.coneBaseMesh.visible = visible;
+    if (this.skyMesh) this.skyMesh.visible = visible;
+    if (this.cloudGroup) this.cloudGroup.visible = visible && this.graphicsQuality === 'high';
+    for (const rig of this.carRigs.values()) rig.root.visible = visible;
+    if (this.ghostRig) this.ghostRig.root.visible = visible && this.ghostState.active;
+  }
+
+  private buildShowroomScene(): void {
+    this.disposeShowroomScene();
+    const g = new THREE.Group();
+
+    // Curved warm-ivory studio cyclorama backdrop
+    const wallG = new THREE.CylinderGeometry(18, 18, 14, 48, 1, true);
+    const wallM = new THREE.MeshStandardMaterial({
+      color: 0xf4efe4,
+      roughness: 0.9,
+      metalness: 0.0,
+      side: THREE.BackSide,
+    });
+    const wall = new THREE.Mesh(wallG, wallM);
+    wall.position.set(0, 6.2, 0);
+    g.add(wall);
+
+    // Outer recessed ceramic floor
+    const floorG = new THREE.CircleGeometry(18.2, 48);
+    floorG.rotateX(-Math.PI / 2);
+    const floorM = new THREE.MeshStandardMaterial({
+      color: 0xeae3d4,
+      roughness: 0.65,
+      metalness: 0.05,
+    });
+    const floor = new THREE.Mesh(floorG, floorM);
+    floor.position.y = -0.14;
+    floor.receiveShadow = true;
+    g.add(floor);
+
+    // Raised sunlit turntable plinth with concentric rings
+    const plinthTopG = new THREE.CylinderGeometry(3.8, 3.95, 0.16, 48);
+    const plinthTopM = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: this.textures?.showroomFloorMap ?? null,
+      roughness: 0.36,
+      metalness: 0.12,
+      envMapIntensity: 0.85,
+    });
+    const plinth = new THREE.Mesh(plinthTopG, plinthTopM);
+    plinth.position.y = -0.06;
+    plinth.receiveShadow = true;
+    g.add(plinth);
+
+    // Anodized graphite outer rim bezel + vermilion accent ring
+    const rimG = new THREE.TorusGeometry(3.86, 0.045, 10, 64);
+    rimG.rotateX(Math.PI / 2);
+    const rimM = new THREE.MeshStandardMaterial({ color: TOKENS.hex.ink, roughness: 0.4, metalness: 0.6 });
+    const rim = new THREE.Mesh(rimG, rimM);
+    rim.position.y = 0.025;
+    g.add(rim);
+
+    // Studio key directional light for sculpted clearcoat reflections
+    const key = new THREE.DirectionalLight(0xfffaf0, 2.35);
+    key.position.set(6, 10, 7);
+    g.add(key);
+    this.showroomKeyLight = key;
+
+    const fill = new THREE.DirectionalLight(0xd9ecff, 0.9);
+    fill.position.set(-7, 6, -5);
+    g.add(fill);
+
+    this.showroomGroup = g;
+    this.scene.add(g);
+    this.rebuildShowroomCar();
+  }
+
+  private rebuildShowroomCar(): void {
+    if (!this.showroomGroup || !this.textures) return;
+    if (this.showroomCarRig) {
+      this.showroomGroup.remove(this.showroomCarRig.root);
+      this.showroomCarRig.dispose();
+      this.showroomCarRig = null;
+    }
+    const spec = getCarById(this.showroomCarId);
+    const paint = resolveCarPaint(spec.id, this.carPaints[spec.id]);
+    const livery = paintToLivery(spec, paint);
+    const rig = createCarMesh(livery, this.textures.shadowDiscMap, false, false, {
+      carModelId: spec.id,
+      paint,
+      lightsOn: this.showroomLightsOn,
+    });
+    rig.root.position.set(0, 0.02, 0);
+    rig.root.rotation.y = 0;
+    this.showroomCarRig = rig;
+    this.showroomGroup.add(rig.root);
+  }
+
+  private disposeShowroomScene(): void {
+    if (this.showroomCarRig) {
+      this.showroomCarRig.dispose();
+      this.showroomCarRig = null;
+    }
+    for (const c of this.showroomConfetti) {
+      c.mesh.geometry.dispose();
+      (c.mesh.material as THREE.Material).dispose();
+    }
+    this.showroomConfetti = [];
+    if (this.showroomGroup) {
+      this.scene.remove(this.showroomGroup);
+      this.showroomGroup.traverse((obj) => {
+        const m = obj as THREE.Mesh;
+        if (m.isMesh) {
+          m.geometry.dispose();
+          if (Array.isArray(m.material)) {
+            m.material.forEach((mat) => mat.dispose());
+          } else {
+            m.material.dispose();
+          }
+        }
+      });
+      this.showroomGroup = null;
+      this.showroomKeyLight = null;
+    }
+  }
+
+  public enterShowroom(carId?: CarModelId): void {
+    this.clearHeldKeys();
+    this.audio.silenceLoops();
+    if (carId) {
+      this.showroomCarId = carId;
+    } else if (!this.showroomOpen) {
+      this.showroomCarId = this.equippedCarId;
+    }
+    this.showroomOpen = true;
+    this.showroomAutoOrbit = true;
+    this.showroomIdleTimer = 0;
+    this.showroomYaw = Math.PI * 0.24;
+    this.showroomPitch = 0.21;
+    this.showroomDist = 8.6;
+    this.newlyAffordableCarId = null;
+    this.newlyAffordableCarName = null;
+    this.scene.fog = null;
+    this.scene.background = new THREE.Color(0xf4efe4);
+    this.setTrackSceneVisible(false);
+    this.buildShowroomScene();
+    this.emitHud(true);
+  }
+
+  public exitShowroom(): void {
+    if (!this.showroomOpen) return;
+    this.showroomOpen = false;
+    this.disposeShowroomScene();
+    this.scene.background = null;
+    this.applyLightingMood(this.activeMood);
+    this.setTrackSceneVisible(true);
+    if (this.phase === 'title') {
+      this.setupDemoCars();
+    } else {
+      const player = this.cars.find((c) => c.isPlayer) ?? this.cars[0];
+      if (player) this.snapCameraToCar(player);
+    }
+    this.emitHud(true);
+  }
+
+  public setShowroomCar(carId: CarModelId): void {
+    this.showroomCarId = carId;
+    if (this.showroomOpen) {
+      this.rebuildShowroomCar();
+    }
+    this.emitHud(true);
+  }
+
+  public setShowroomLights(on: boolean): void {
+    this.showroomLightsOn = on;
+    this.showroomCarRig?.setLightsOn(on);
+    this.emitHud(true);
+  }
+
+  public toggleShowroomLights(): void {
+    this.setShowroomLights(!this.showroomLightsOn);
+  }
+
+  public setShowroomPaint(carId: CarModelId, paintId: string): void {
+    if (!this.ownedCarIds.includes(carId)) {
+      // Allow previewing on locked car temporarily without saving
+      if (this.showroomOpen && this.showroomCarId === carId && this.showroomCarRig) {
+        this.showroomCarRig.applyPaint(resolveCarPaint(carId, paintId));
+      }
+      return;
+    }
+    this.carPaints = setCarPaintChoice(carId, paintId);
+    if (this.showroomOpen && this.showroomCarId === carId && this.showroomCarRig) {
+      this.showroomCarRig.applyPaint(resolveCarPaint(carId, paintId));
+    }
+    if (this.phase === 'title' && this.equippedCarId === carId) {
+      this.setupDemoCars();
+    }
+    this.emitHud(true);
+  }
+
+  public triggerShowroomRev(): void {
+    const spec = getCarById(this.showroomCarId);
+    this.audio.playRevPreview(spec.audioProfile);
+    this.showroomRevTimer = 1.35;
+    if (this.showroomCarRig) {
+      this.showroomCarRig.activeWingPivot && (this.showroomCarRig.activeWingPivot.rotation.x = 0.42);
+    }
+  }
+
+  public orbitShowroom(deltaYaw: number, deltaPitch = 0, deltaDist = 0): void {
+    this.showroomYaw += deltaYaw;
+    this.showroomPitch = Math.max(0.09, Math.min(0.68, this.showroomPitch + deltaPitch));
+    this.showroomDist = Math.max(5.0, Math.min(10.8, this.showroomDist + deltaDist));
+    this.showroomAutoOrbit = false;
+    this.showroomIdleTimer = 3.2;
+  }
+
+  private spawnShowroomConfetti(): void {
+    if (!this.showroomGroup) return;
+    const cols = [TOKENS.hex.gold, TOKENS.hex.vermilion, TOKENS.hex.mint, TOKENS.hex.ivory, TOKENS.hex.cobalt];
+    for (let i = 0; i < 42; i++) {
+      const g = new THREE.BoxGeometry(0.14, 0.03, 0.22);
+      const m = new THREE.MeshBasicMaterial({ color: cols[i % cols.length] });
+      const mesh = new THREE.Mesh(g, m);
+      mesh.position.set((Math.random() - 0.5) * 1.4, 1.8 + Math.random() * 0.6, (Math.random() - 0.5) * 1.4);
+      this.showroomGroup.add(mesh);
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 1.8 + Math.random() * 3.8;
+      this.showroomConfetti.push({
+        mesh,
+        vx: Math.cos(ang) * spd,
+        vy: 3.8 + Math.random() * 3.6,
+        vz: Math.sin(ang) * spd,
+        life: 0,
+        maxLife: 1.4 + Math.random() * 0.8,
+      });
+    }
+  }
+
+  public purchaseCar(carId: CarModelId): { ok: boolean; reason?: string } {
+    const res = purchaseCarAtomic(carId);
+    if (!res.ok) {
+      return { ok: false, reason: res.reason };
+    }
+    this.walletCoins = res.walletCoins;
+    this.ownedCarIds = res.ownedCarIds;
+    this.equippedCarId = res.equippedCarId;
+    this.showroomCarId = res.equippedCarId;
+    this.audio.setEngineProfile(getCarById(this.equippedCarId).audioProfile);
+    this.audio.playPurchaseConfirm();
+    if (this.showroomOpen) {
+      this.rebuildShowroomCar();
+      this.spawnShowroomConfetti();
+    } else if (this.phase === 'title') {
+      this.setupDemoCars();
+    }
+    this.emitHud(true);
+    return { ok: true };
+  }
+
+  public equipCar(carId: CarModelId): boolean {
+    if (!this.ownedCarIds.includes(carId)) return false;
+    this.equippedCarId = saveEquippedCarId(carId, this.ownedCarIds);
+    this.showroomCarId = this.equippedCarId;
+    this.audio.setEngineProfile(getCarById(this.equippedCarId).audioProfile);
+    this.audio.playEquipCar();
+    if (this.phase === 'title' && !this.showroomOpen) {
+      this.setupDemoCars();
+    }
+    this.emitHud(true);
+    return true;
+  }
 
   public setTouchInput(partial: Partial<TouchInputState>): void {
     this.audio.unlock();
@@ -1736,16 +2203,33 @@ export class ApexDropEngine {
     this.camShake = 0;
     this.tickCounter = 0;
 
-    const playerLivery = getLiveryById(this.selectedLiveryId);
+    const playerCfg = this.getPlayerCarConfig();
+    this.audio.setEngineProfile(getCarById(playerCfg.carModelId).audioProfile);
     if (this.mode === 'timetrial') {
       this.cars = [
-        createCarState(this.track, { id: 'player', name: 'YOU', isPlayer: true, livery: playerLivery, gridSlot: 0 }),
+        createCarState(this.track, {
+          id: 'player',
+          name: 'YOU',
+          isPlayer: true,
+          carModelId: playerCfg.carModelId,
+          paintId: playerCfg.paintId,
+          livery: playerCfg.livery,
+          gridSlot: 0,
+        }),
       ];
     } else if (this.mode === 'levels' && this.activeLevelConfig) {
       const cfg = this.activeLevelConfig;
       if (cfg.mode === 'time-attack') {
         this.cars = [
-          createCarState(this.track, { id: 'player', name: 'YOU', isPlayer: true, livery: playerLivery, gridSlot: 0 }),
+          createCarState(this.track, {
+            id: 'player',
+            name: 'YOU',
+            isPlayer: true,
+            carModelId: playerCfg.carModelId,
+            paintId: playerCfg.paintId,
+            livery: playerCfg.livery,
+            gridSlot: 0,
+          }),
         ];
       } else if (cfg.mode === 'duel' && cfg.boss) {
         const boss = cfg.boss;
@@ -1754,36 +2238,79 @@ export class ApexDropEngine {
           id: boss.id,
           name: boss.name,
           isPlayer: false,
+          carModelId: boss.carModelId ?? getBossCarModelId(cfg.tier),
           livery: boss.livery,
           gridSlot: 0,
           aiSkill: cfg.aiProfile.speedScale,
         });
         bossCar.isBoss = true;
         this.cars = [
-          createCarState(this.track, { id: 'player', name: 'YOU', isPlayer: true, livery: playerLivery, gridSlot: 1 }),
+          createCarState(this.track, {
+            id: 'player',
+            name: 'YOU',
+            isPlayer: true,
+            carModelId: playerCfg.carModelId,
+            paintId: playerCfg.paintId,
+            livery: playerCfg.livery,
+            gridSlot: 1,
+          }),
           bossCar,
         ];
         this.audio.playBossIntroPing();
       } else {
         const playerSlot = Math.max(0, Math.min(cfg.carCount - 1, cfg.playerGridSlot));
         const rivals = getRivalLiveries(this.selectedLiveryId, Math.max(0, cfg.carCount - 1));
+        const rivalModels = getRivalCarModelPool(cfg.id);
         const slots: number[] = [];
         for (let s = 0; s < cfg.carCount; s++) {
           if (s !== playerSlot) slots.push(s);
         }
         this.cars = [
-          createCarState(this.track, { id: 'player', name: 'YOU', isPlayer: true, livery: playerLivery, gridSlot: playerSlot }),
+          createCarState(this.track, {
+            id: 'player',
+            name: 'YOU',
+            isPlayer: true,
+            carModelId: playerCfg.carModelId,
+            paintId: playerCfg.paintId,
+            livery: playerCfg.livery,
+            gridSlot: playerSlot,
+          }),
           ...rivals.map((r, i) =>
-            createCarState(this.track, { id: r.id, name: r.name, isPlayer: false, livery: r.livery, gridSlot: slots[i] ?? i, aiSkill: r.skill })
+            createCarState(this.track, {
+              id: r.id,
+              name: r.name,
+              isPlayer: false,
+              carModelId: rivalModels[i % rivalModels.length],
+              livery: r.livery,
+              gridSlot: slots[i] ?? i,
+              aiSkill: r.skill,
+            })
           ),
         ];
       }
     } else {
       const rivals = getRivalLiveries(this.selectedLiveryId, 3);
+      const rivalModels = getRivalCarModelPool(null);
       this.cars = [
-        createCarState(this.track, { id: 'player', name: 'YOU', isPlayer: true, livery: playerLivery, gridSlot: 0 }),
+        createCarState(this.track, {
+          id: 'player',
+          name: 'YOU',
+          isPlayer: true,
+          carModelId: playerCfg.carModelId,
+          paintId: playerCfg.paintId,
+          livery: playerCfg.livery,
+          gridSlot: 0,
+        }),
         ...rivals.map((r, i) =>
-          createCarState(this.track, { id: r.id, name: r.name, isPlayer: false, livery: r.livery, gridSlot: i + 1, aiSkill: r.skill })
+          createCarState(this.track, {
+            id: r.id,
+            name: r.name,
+            isPlayer: false,
+            carModelId: rivalModels[i % rivalModels.length],
+            livery: r.livery,
+            gridSlot: i + 1,
+            aiSkill: r.skill,
+          })
         ),
       ];
     }
@@ -1850,6 +2377,16 @@ export class ApexDropEngine {
   private onKeyDown = (e: KeyboardEvent): void => {
     if (this.isEditableTarget(e.target)) return;
     const code = e.code;
+    // When 3D Car Showroom is open, block background race keys; Escape exits Showroom cleanly
+    if (this.showroomOpen) {
+      if (code === 'Escape' && !e.repeat) {
+        e.preventDefault();
+        this.exitShowroom();
+      } else if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
+        e.preventDefault();
+      }
+      return;
+    }
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
       e.preventDefault();
     }
@@ -2085,7 +2622,8 @@ export class ApexDropEngine {
         input = this.readPlayerInput();
       }
 
-      const ev = stepCarPhysics(car, input, this.track, this.raceTime, bestSplits, dt, this.activeSlickZones);
+      const carStats = car.isPlayer ? getCarById(car.carModelId ?? this.equippedCarId).stats : undefined;
+      const ev = stepCarPhysics(car, input, this.track, this.raceTime, bestSplits, dt, this.activeSlickZones, carStats);
 
       // Emit skid marks & tire smoke/sparks
       this.emitCarEffects(car);
@@ -2397,6 +2935,7 @@ export class ApexDropEngine {
       const purse = this.playerEliminated
         ? null
         : awardFinishPurse(this.coinRun, 'levels', playerPos, false, cfg.coinMultiplier);
+      const prevWalletForThreshold = this.walletCoins;
       if (purse && purse.totalPurse > 0) {
         this.walletCoins = addCoins(purse.totalPurse);
       }
@@ -2455,6 +2994,9 @@ export class ApexDropEngine {
       if (purse && purse.totalPurse > 0) {
         this.audio.playFinishPurse(purse.totalPurse);
       }
+      const newlyAffordable = getNewlyAffordableCar(prevWalletForThreshold, this.walletCoins, this.ownedCarIds);
+      this.newlyAffordableCarId = newlyAffordable?.id ?? null;
+      this.newlyAffordableCarName = newlyAffordable?.name ?? null;
       this.emitHud(true);
       return;
     }
@@ -2494,18 +3036,113 @@ export class ApexDropEngine {
     saveTrackRecord(this.trackId, updated);
 
     // Award guarded finish purse ONCE (prevents double-count on pause/context recovery/re-renders)
+    const prevWallet = this.walletCoins;
     const isPb = this.newRaceRecord || this.newLapRecord;
     const purse = awardFinishPurse(this.coinRun, this.mode, playerPos, isPb);
     if (purse && purse.totalPurse > 0) {
       this.walletCoins = addCoins(purse.totalPurse);
       this.audio.playFinishPurse(purse.totalPurse);
     }
+    const newlyAffordable = getNewlyAffordableCar(prevWallet, this.walletCoins, this.ownedCarIds);
+    this.newlyAffordableCarId = newlyAffordable?.id ?? null;
+    this.newlyAffordableCarName = newlyAffordable?.name ?? null;
     this.emitHud(true);
   }
 
   // --- Camera & Render ---
 
   private updateCamera(dt: number): void {
+    if (this.showroomOpen) {
+      if (this.showroomIdleTimer > 0) {
+        this.showroomIdleTimer = Math.max(0, this.showroomIdleTimer - dt);
+        if (this.showroomIdleTimer === 0) this.showroomAutoOrbit = true;
+      }
+      if (this.showroomAutoOrbit) {
+        this.showroomYaw += dt * 0.18;
+      }
+      const isWide = this.camera.aspect > 1.2;
+      const isPortrait = this.camera.aspect < 0.85;
+      const halfTanV = Math.tan((40 * Math.PI) / 360);
+      const portraitDist = isPortrait
+        ? Math.min(20.5, Math.max(11.5, 3.25 / (halfTanV * Math.max(0.35, this.camera.aspect))))
+        : 0;
+      const effectiveDist = isPortrait ? Math.max(this.showroomDist, portraitDist) : this.showroomDist;
+      const horiz = Math.cos(this.showroomPitch) * effectiveDist;
+      const cy = 0.88 + Math.sin(this.showroomPitch) * effectiveDist;
+      const camX = Math.sin(this.showroomYaw) * horiz;
+      const camZ = Math.cos(this.showroomYaw) * horiz;
+      this.camera.position.set(camX, cy, camZ);
+      // Offset look target slightly right on wide screens and slightly down on portrait so car sits unobstructed
+      const rightShift = isWide ? 0.68 : 0;
+      const targetX = Math.cos(this.showroomYaw) * rightShift;
+      const targetZ = -Math.sin(this.showroomYaw) * rightShift;
+      const targetY = isWide
+        ? 0.42
+        : isPortrait
+        ? 0.62 - 0.34 * effectiveDist * halfTanV
+        : 0.62;
+      this.camera.lookAt(targetX, targetY, targetZ);
+      if (Math.abs(this.camera.fov - 40) > 0.1) {
+        this.camera.fov = 40;
+        this.camera.updateProjectionMatrix();
+      }
+      // Subtle rotating studio key light for sweeping clearcoat highlights
+      if (this.showroomKeyLight) {
+        this.showroomKeyLight.position.set(
+          Math.sin(this.showroomYaw + 0.75) * 9,
+          10.5,
+          Math.cos(this.showroomYaw + 0.75) * 9
+        );
+      }
+      // Animate rev chassis shake + exhaust pop flash
+      if (this.showroomRevTimer > 0) {
+        this.showroomRevTimer = Math.max(0, this.showroomRevTimer - dt);
+        if (this.showroomCarRig) {
+          const amp = this.showroomRevTimer > 0 ? Math.min(1, this.showroomRevTimer) : 0;
+          this.showroomCarRig.bodyGroup.position.y = Math.sin(this.elapsedTime * 72) * 0.026 * amp;
+          this.showroomCarRig.bodyGroup.rotation.x = -0.022 * Math.sin(this.elapsedTime * 18) * amp;
+          const flashOn = this.showroomRevTimer > 0.18 && Math.sin(this.elapsedTime * 54) > 0.25;
+          this.showroomCarRig.flameLeft.visible = flashOn;
+          this.showroomCarRig.flameRight.visible = flashOn;
+          if (flashOn) {
+            this.showroomCarRig.flameLeft.scale.set(0.6, 0.6, 0.7 + Math.random() * 0.4);
+            this.showroomCarRig.flameRight.scale.set(0.6, 0.6, 0.7 + Math.random() * 0.4);
+          }
+          if (this.showroomCarRig.activeWingPivot) {
+            this.showroomCarRig.activeWingPivot.rotation.x = this.showroomRevTimer > 0.1 ? 0.34 * amp : 0;
+          }
+        }
+      } else if (this.showroomCarRig) {
+        this.showroomCarRig.bodyGroup.position.y = 0;
+        this.showroomCarRig.bodyGroup.rotation.x = 0;
+        this.showroomCarRig.flameLeft.visible = false;
+        this.showroomCarRig.flameRight.visible = false;
+        if (this.showroomCarRig.activeWingPivot) {
+          this.showroomCarRig.activeWingPivot.rotation.x *= Math.exp(-6 * dt);
+        }
+      }
+      // Step golden confetti particles on purchase
+      if (this.showroomConfetti.length > 0 && this.showroomGroup) {
+        for (let i = this.showroomConfetti.length - 1; i >= 0; i--) {
+          const p = this.showroomConfetti[i];
+          p.life += dt;
+          p.vy -= 9.5 * dt;
+          p.mesh.position.x += p.vx * dt;
+          p.mesh.position.y += p.vy * dt;
+          p.mesh.position.z += p.vz * dt;
+          p.mesh.rotation.x += dt * 7;
+          p.mesh.rotation.y += dt * 5;
+          if (p.life >= p.maxLife || p.mesh.position.y < -0.1) {
+            this.showroomGroup.remove(p.mesh);
+            p.mesh.geometry.dispose();
+            (p.mesh.material as THREE.Material).dispose();
+            this.showroomConfetti.splice(i, 1);
+          }
+        }
+      }
+      return;
+    }
+
     const focusCar = this.cars.find((c) => c.isPlayer) ?? this.cars[0];
     if (!focusCar) return;
 
@@ -2579,27 +3216,29 @@ export class ApexDropEngine {
   }
 
   private renderScene(): void {
-    // Sync all car rigs
-    for (const car of this.cars) {
-      const rig = this.carRigs.get(car.id);
-      if (rig) syncCarMesh(rig, car, this.elapsedTime);
-    }
-
-    // Sync Time Trial ghost rig
-    if (this.ghostRig) {
-      this.ghostRig.root.visible = this.ghostState.active;
-      if (this.ghostState.active) {
-        this.ghostRig.root.position.set(this.ghostState.x, 0.02, this.ghostState.z);
-        this.ghostRig.root.rotation.y = this.ghostState.heading;
-        for (const p of this.ghostRig.frontWheelPivots) p.rotation.y = this.ghostState.steerAngle;
-        this.ghostRig.flameLeft.visible = this.ghostState.boosting;
-        this.ghostRig.flameRight.visible = this.ghostState.boosting;
+    if (!this.showroomOpen) {
+      // Sync all car rigs
+      for (const car of this.cars) {
+        const rig = this.carRigs.get(car.id);
+        if (rig) syncCarMesh(rig, car, this.elapsedTime);
       }
-    }
 
-    // Animate floating coins & knockable cones without React re-renders
-    this.updateCoinMeshes();
-    this.updateConeMeshes();
+      // Sync Time Trial ghost rig
+      if (this.ghostRig) {
+        this.ghostRig.root.visible = this.ghostState.active;
+        if (this.ghostState.active) {
+          this.ghostRig.root.position.set(this.ghostState.x, 0.02, this.ghostState.z);
+          this.ghostRig.root.rotation.y = this.ghostState.heading;
+          for (const p of this.ghostRig.frontWheelPivots) p.rotation.y = this.ghostState.steerAngle;
+          this.ghostRig.flameLeft.visible = this.ghostState.boosting;
+          this.ghostRig.flameRight.visible = this.ghostState.boosting;
+        }
+      }
+
+      // Animate floating coins & knockable cones without React re-renders
+      this.updateCoinMeshes();
+      this.updateConeMeshes();
+    }
 
     if (this.renderer) {
       this.renderer.render(this.scene, this.camera);
@@ -2680,6 +3319,7 @@ export class ApexDropEngine {
       id: c.id,
       name: c.name,
       isPlayer: c.isPlayer,
+      carModelId: c.carModelId,
       livery: c.livery,
       position: idx + 1,
       finishTime: c.finishTime,
@@ -2884,6 +3524,15 @@ export class ApexDropEngine {
       graphicsQuality: this.graphicsQuality,
       isFullscreen: this.isFullscreen,
       fullscreenSupported: this.fullscreenSupported,
+      showroomOpen: this.showroomOpen,
+      showroomCarId: this.showroomCarId,
+      showroomLightsOn: this.showroomLightsOn,
+      ownedCarIds: this.ownedCarIds.slice(),
+      equippedCarId: this.equippedCarId,
+      carPaints: { ...this.carPaints },
+      affordableNewCarCount: getAffordableUnownedCars(this.walletCoins, this.ownedCarIds).length,
+      newlyAffordableCarId: this.newlyAffordableCarId,
+      newlyAffordableCarName: this.newlyAffordableCarName,
     };
 
     this.onHudUpdate(snap);
@@ -2903,6 +3552,7 @@ export class ApexDropEngine {
     this.resizeObserver?.disconnect();
     this.audio.dispose();
 
+    this.disposeShowroomScene();
     this.clearCarMeshes();
     this.disposeCoinMeshes();
     this.disposeConeMeshes();

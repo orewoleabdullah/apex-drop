@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Crown, Lock, Play } from 'lucide-react';
+import { CarFront, Crown, Lock, Play } from 'lucide-react';
 import {
   formatTimeMs,
   getDefaultSelectedLevelId,
@@ -54,6 +54,7 @@ interface LevelSelectProps {
   progress: LevelProgressState;
   onSelectLevel: (levelId: number) => void;
   onQuickPlayLevel?: (levelId: number) => void;
+  onOpenShowroom?: () => void;
 }
 
 function formatMultiplier(mult: number): string {
@@ -125,6 +126,7 @@ export const LevelSelect: React.FC<LevelSelectProps> = ({
   progress,
   onSelectLevel,
   onQuickPlayLevel,
+  onOpenShowroom,
 }) => {
   const [activeTierId, setActiveTierId] = useState<LevelTierId>(
     () => getTierForLevel(selectedLevelId).id
@@ -161,17 +163,30 @@ export const LevelSelect: React.FC<LevelSelectProps> = ({
             />
           </div>
         </div>
-        {onQuickPlayLevel && (
-          <button
-            type="button"
-            data-testid="quick-play-level-btn"
-            onClick={() => onQuickPlayLevel(quickLaunchId)}
-            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-[#171A21] px-2.5 py-1 text-[10px] font-extrabold tracking-wide text-[#FAF6EE] uppercase transition-colors hover:bg-[#E6392E]"
-          >
-            <Play className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
-            <span>PLAY LV {String(quickLaunchId).padStart(2, '0')}</span>
-          </button>
-        )}
+        <div className="flex shrink-0 items-center gap-1.5">
+          {onOpenShowroom && (
+            <button
+              type="button"
+              onClick={onOpenShowroom}
+              data-testid="levelselect-garage-btn"
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#171A21]/14 bg-white px-2.5 py-1 text-[10px] font-extrabold tracking-wide text-[#171A21] uppercase transition-colors hover:border-[#E6392E] hover:text-[#E6392E]"
+            >
+              <CarFront className="h-3 w-3 text-[#E6392E]" aria-hidden="true" />
+              <span>Garage</span>
+            </button>
+          )}
+          {onQuickPlayLevel && (
+            <button
+              type="button"
+              data-testid="quick-play-level-btn"
+              onClick={() => onQuickPlayLevel(quickLaunchId)}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-[#171A21] px-2.5 py-1 text-[10px] font-extrabold tracking-wide text-[#FAF6EE] uppercase transition-colors hover:bg-[#E6392E]"
+            >
+              <Play className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
+              <span>PLAY LV {String(quickLaunchId).padStart(2, '0')}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* 5-Tier horizontal scrollable ceramic tab strip */}

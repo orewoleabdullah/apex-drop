@@ -10,13 +10,21 @@ import { BrandMark } from './components/BrandMark';
 import { FinishModal } from './components/FinishModal';
 import { HudOverlay } from './components/HudOverlay';
 import { LapCardModal } from './components/LapCardModal';
+import { MarketplaceModal } from './components/MarketplaceModal';
 import { PauseModal } from './components/PauseModal';
 import { SaveManagerModal } from './components/SaveManagerModal';
 import { TitleScreen } from './components/TitleScreen';
 import { ApexDropEngine, type TouchInputState } from './game/engine';
 import { TOTAL_LEVEL_COUNT } from './game/levels';
 import type { ParsedBackupResult, SaveBackupPayload } from './game/storage';
-import type { CameraMode, GraphicsQuality, HudSnapshot, RaceMode, TrackId } from './game/types';
+import type {
+  CameraMode,
+  CarModelId,
+  GraphicsQuality,
+  HudSnapshot,
+  RaceMode,
+  TrackId,
+} from './game/types';
 
 function detectTouchOrNarrow(): boolean {
   if (typeof window === 'undefined') return false;
@@ -163,13 +171,39 @@ export default function App() {
   const handleImportBackup = (parsed: ParsedBackupResult) => {
     engineRef.current?.applyImportedBackup(parsed);
   };
-  const handleResetAllRecords = (resetWallet: boolean, resetLevels: boolean) => {
-    engineRef.current?.resetAllRecords(resetWallet, resetLevels);
+  const handleResetAllRecords = (resetWallet: boolean, resetLevels: boolean, resetGarage: boolean) => {
+    engineRef.current?.resetAllRecords(resetWallet, resetLevels, resetGarage);
   };
+  const handleOpenShowroom = (carId?: CarModelId) => {
+    setShowSaveManager(false);
+    setShowLapCard(false);
+    engineRef.current?.enterShowroom(carId);
+  };
+  const handleCloseShowroom = () => engineRef.current?.exitShowroom();
+  const handleShowroomSelectCar = (carId: CarModelId) => engineRef.current?.setShowroomCar(carId);
+  const handleShowroomToggleLights = () => engineRef.current?.toggleShowroomLights();
+  const handleShowroomSetPaint = (carId: CarModelId, paintId: string) =>
+    engineRef.current?.setShowroomPaint(carId, paintId);
+  const handleShowroomRev = () => engineRef.current?.triggerShowroomRev();
+  const handleShowroomOrbit = useCallback(
+    (deltaYaw: number, deltaPitch = 0, deltaDist = 0) => {
+      engineRef.current?.orbitShowroom(deltaYaw, deltaPitch, deltaDist);
+    },
+    []
+  );
+  const handlePurchaseCar = (carId: CarModelId) => {
+    if (!engineRef.current) return { ok: false, reason: 'engine-unavailable' };
+    return engineRef.current.purchaseCar(carId);
+  };
+  const handleEquipCar = (carId: CarModelId) => engineRef.current?.equipCar(carId) ?? false;
 
   const showWarmupSplash = !hud?.engineReady && !hud?.webglFailed;
   const showRotatePrompt =
-    isNarrowPortrait && !dismissedRotatePrompt && !hud?.webglFailed && !showSaveManager;
+    isNarrowPortrait &&
+    !dismissedRotatePrompt &&
+    !hud?.webglFailed &&
+    !showSaveManager &&
+    !hud?.showroomOpen;
 
   return (
     <main
@@ -243,7 +277,7 @@ export default function App() {
       {/* Active game UI layers */}
       {hud && !hud.webglFailed && (
         <>
-          {hud.phase === 'title' && (
+          {hud.phase === 'title' && !hud.showroomOpen && (
             <TitleScreen
               hud={hud}
               onSelectMode={handleSelectMode}
@@ -253,25 +287,27 @@ export default function App() {
               onSetCameraMode={handleSetCameraMode}
               onSetGraphicsQuality={handleSetGraphicsQuality}
               onOpenSaveManager={() => setShowSaveManager(true)}
+              onOpenShowroom={handleOpenShowroom}
               onToggleFullscreen={handleToggleFullscreen}
               onStartRace={handleStartRace}
             />
           )}
 
-          {(hud.phase === 'countdown' || hud.phase === 'racing' || hud.phase === 'paused') && (
-            <HudOverlay
-              hud={hud}
-              isTouchDevice={isTouchDevice && hud.phase === 'racing' && !hud.contextLost}
-              onPause={handlePause}
-              onRestart={handleRestartRace}
-              onToggleMute={handleToggleMute}
-              onCycleCamera={handleCycleCamera}
-              onToggleFullscreen={handleToggleFullscreen}
-              onTouchInput={handleTouchInput}
-            />
-          )}
+          {!hud.showroomOpen &&
+            (hud.phase === 'countdown' || hud.phase === 'racing' || hud.phase === 'paused') && (
+              <HudOverlay
+                hud={hud}
+                isTouchDevice={isTouchDevice && hud.phase === 'racing' && !hud.contextLost}
+                onPause={handlePause}
+                onRestart={handleRestartRace}
+                onToggleMute={handleToggleMute}
+                onCycleCamera={handleCycleCamera}
+                onToggleFullscreen={handleToggleFullscreen}
+                onTouchInput={handleTouchInput}
+              />
+            )}
 
-          {hud.phase === 'paused' && !showSaveManager && (
+          {hud.phase === 'paused' && !showSaveManager && !hud.showroomOpen && (
             <PauseModal
               hud={hud}
               onResume={handlePause}
@@ -279,23 +315,39 @@ export default function App() {
               onCycleCamera={handleCycleCamera}
               onSetGraphicsQuality={handleSetGraphicsQuality}
               onOpenSaveManager={() => setShowSaveManager(true)}
+              onOpenShowroom={() => handleOpenShowroom()}
               onToggleFullscreen={handleToggleFullscreen}
               onTitle={handleTitle}
             />
           )}
 
-          {hud.phase === 'finished' && (
+          {hud.phase === 'finished' && !hud.showroomOpen && (
             <FinishModal
               hud={hud}
               onRaceAgain={handleRestartRace}
               onNextLevel={handleNextLevel}
               onChangeTrack={handleTitle}
               onOpenShareCard={() => setShowLapCard(true)}
+              onOpenShowroom={handleOpenShowroom}
             />
           )}
 
-          {hud.phase === 'finished' && showLapCard && (
+          {hud.phase === 'finished' && showLapCard && !hud.showroomOpen && (
             <LapCardModal hud={hud} onClose={() => setShowLapCard(false)} />
+          )}
+
+          {hud.showroomOpen && (
+            <MarketplaceModal
+              hud={hud}
+              onClose={handleCloseShowroom}
+              onSelectCar={handleShowroomSelectCar}
+              onToggleLights={handleShowroomToggleLights}
+              onSetPaint={handleShowroomSetPaint}
+              onRevEngine={handleShowroomRev}
+              onOrbit={handleShowroomOrbit}
+              onPurchaseCar={handlePurchaseCar}
+              onEquipCar={handleEquipCar}
+            />
           )}
 
           {/* Compact WebGL Context Lost recovery banner */}
